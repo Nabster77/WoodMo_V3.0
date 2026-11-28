@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, ChevronUp, Loader2, Minus, Plus, RefreshCw, Search, Star, Trash2, Wine, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ChevronDown, ChevronUp, ShoppingCart, Loader2, Minus, Plus, RefreshCw, Search, Star, Trash2, Wine, X } from 'lucide-react';
 import { callMobile, MobileApiError, newMobileReceiptId } from '@/lib/mobileApi';
 import { formatCurrency } from '@/lib/format';
 import { SwipeConfirm } from './SwipeConfirm';
@@ -51,6 +51,7 @@ export function HandyKasse({ pairing, ended, online, setOnline, onEnded, setBusy
   const [category, setCategory] = useState(() => readFavorites().length > 0 ? FAVORITES : 'all');
   const [favEdit, setFavEdit] = useState(false);
   const [expanded, setExpanded] = useState(false);
+  const [cartOpen, setCartOpen] = useState(true);
   const [cart, setCart] = useState<Line[]>([]);
   const [payment, setPayment] = useState<'cash' | 'card' | null>(null);
   const [sales, setSales] = useState<Sale[]>([]);
@@ -204,6 +205,10 @@ export function HandyKasse({ pairing, ended, online, setOnline, onEnded, setBusy
           <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Artikel suchen" aria-label="Artikel suchen" className="min-w-0 flex-1 bg-transparent text-sm" />
           {search && <button type="button" aria-label="Suche leeren" onClick={() => setSearch('')}><X className="h-4 w-4" /></button>}
         </label>
+        <button type="button" aria-label={cartOpen ? 'Warenkorb schließen' : 'Warenkorb öffnen'} aria-expanded={cartOpen} onClick={() => setCartOpen((v) => !v)}
+          className={`gx-btn flex h-10 shrink-0 items-center justify-center gap-0.5 rounded-xl px-2 ${cartOpen ? 'gx-btn-danger' : 'gx-btn-ok'}`}>
+          {cartOpen ? <><ShoppingCart className="h-4 w-4" /><ArrowRight className="h-4 w-4" /></> : <><ArrowLeft className="h-4 w-4" /><ShoppingCart className="h-4 w-4" />{filled && <span className="ml-0.5 text-xs font-black">{count + (retoure > 0 ? 1 : 0)}</span>}</>}
+        </button>
         <button type="button" aria-label="Favoriten wählen" aria-pressed={favEdit} onClick={() => { setFavEdit((v) => !v); if (!favEdit) setCategory('all'); }} className={`gx-btn flex h-10 w-10 items-center justify-center rounded-xl ${favEdit ? 'gx-btn-pri' : ''}`}><Star className="h-4 w-4" /></button>
         <button type="button" aria-label="Artikel neu laden" onClick={() => void load()} className="gx-btn flex h-10 w-10 items-center justify-center rounded-xl"><RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} /></button>
       </div>
@@ -231,6 +236,7 @@ export function HandyKasse({ pairing, ended, online, setOnline, onEnded, setBusy
         </button>
       )}
 
+      <div hidden={!cartOpen}>
       <div className="gx-panel mt-2 rounded-2xl p-2.5">
         <div className="flex items-center justify-between">
           <p className="gx-heading text-xs font-bold uppercase tracking-[.12em]">Warenkorb ({count}{retoure > 0 ? ` + ${retoure} Retoure` : ''})</p>
@@ -290,6 +296,7 @@ export function HandyKasse({ pairing, ended, online, setOnline, onEnded, setBusy
             disabled={!filled || !effectivePayment || ended} busy={sending} onConfirm={() => void book()} />
         </div>
         {error && <p role="alert" className="mt-2 rounded-xl border border-[color:var(--gx-err)] px-3 py-2 text-sm font-semibold text-[color:var(--gx-err)]">{error}</p>}
+      </div>
       </div>
 
       {sales.length > 0 && (
