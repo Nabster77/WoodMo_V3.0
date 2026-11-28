@@ -12,7 +12,8 @@ function installedAppView(): boolean {
   } catch { return false; }
 }
 
-export function installFullscreenToggle(): () => void {
+/** anywhere: auch im normalen Browser-Tab (Handy-Seite 28.11.); sonst nur in der installierten App. */
+export function installFullscreenToggle(options: { anywhere?: boolean } = {}): () => void {
   const onDoubleClick = (event: MouseEvent) => {
     if (event.defaultPrevented) return;
     const target = event.target as Element | null;
@@ -23,7 +24,7 @@ export function installFullscreenToggle(): () => void {
       if (cs.cursor === 'pointer' || cs.position === 'fixed') return;
     }
     const active = !!document.fullscreenElement;
-    if (!active && !installedAppView()) return;
+    if (!active && !options.anywhere && !installedAppView()) return;
     try { window.getSelection()?.removeAllRanges(); } catch { /* ignore */ }
     if (active) {
       void document.exitFullscreen().catch(() => undefined);

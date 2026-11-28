@@ -1291,7 +1291,7 @@ export default function App({ adminStartup = false }: { adminStartup?: boolean }
                       </button>
                       {!testMode && (
                         <button type="button" onClick={() => { setMenuOpen(false); setShowPhonePair(true); }} className="gx-btn flex min-h-20 min-w-0 flex-col items-center justify-center gap-2 rounded-2xl p-2 text-center text-sm font-bold">
-                          <Smartphone className="h-5 w-5" /> Handy koppeln{phonePaired ? ' ●' : ''}
+                          <Smartphone className="h-5 w-5" /> Handykopplung{phonePaired ? ' ●' : ''}
                         </button>
                       )}
                     </div>

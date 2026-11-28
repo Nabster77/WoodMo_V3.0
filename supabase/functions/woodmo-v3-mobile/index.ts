@@ -1,11 +1,13 @@
 /**
  * WOODMO V3: Handy-Modus (27.11.2026).
- * - pfand: Tablet erzeugt einen kurzen Kopplungscode für die offene Kasse; das Handy bucht damit nur reine Pfand-Retouren.
+ * - pfand: Tablet erzeugt einen kurzen Kopplungscode für die offene Kasse; das Handy bucht damit Pfand-Retouren (Retoure-Modus)
+ *   und, seit 28.11., Verkäufe (Handykasse: catalog_get, sale_book; Berechnung in checkout.ts).
  * - admin: Administrator meldet sich mit persönlichem Passwort an und sieht offene Kassen nur lesend.
  * Clients haben keinen Zugriff auf die Kopplungstabellen; alle Prüfungen laufen hier mit der Service-Rolle.
  */
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2.57.4';
 import { verifyExistingStaffPassword } from './passwordProof.ts';
+import { buildSaleTransaction, resolveLines, shotPriceForLocation, type CatalogProduct, type Loc, type SaleLine, type ShotOpt } from './checkout.ts';
 
 const HEADERS = {
   'Access-Control-Allow-Origin': '*',
@@ -25,6 +27,29 @@ const ADMIN_MINUTES = 30;
 const MAX_FAILS = 8;
 const FAIL_WINDOW_MIN = 10;
 const PFAND_RETURN_RATE: Record<string, number> = { Friedrichshafen: 19, Bregenz: 20 };
+
+const SHOT_CATEGORY_ID = 'cat-system-schuss';
+/** Artikelkatalog der Cloud (Kategorien, Artikel, Schüsse) für die Handykasse. */
+async function loadCatalog(db: SupabaseClient) {
+  const rows: Array<{ kind: string; id: string; data: unknown }> = [];
+  for (let offset = 0; ; offset += 500) {
+    const { data, error } = await db.from('pos_catalog_items').select('kind,id,data').eq('deleted', false).order('kind').order('id').range(offset, offset + 499);
+    if (error) throw new Error('Katalog nicht lesbar.');
+    rows.push(...(data ?? []));
+    if ((data ?? []).length < 500) break;
+  }
+  const products = new Map<string, CatalogProduct>();
+  const categories: Array<{ id: string; name: string; sortOrder: number }> = [];
+  let shots: ShotOpt[] = [];
+  for (const row of rows) {
+    const d = row.data as Record<string, unknown>;
+    if (row.kind === 'product' && d && typeof d.id === 'string') products.set(d.id, d as unknown as CatalogProduct);
+    else if (row.kind === 'category' && d && typeof d.id === 'string' && d.id !== SHOT_CATEGORY_ID) categories.push({ id: d.id, name: String(d.name ?? ''), sortOrder: Number(d.sortOrder ?? 0) });
+    else if (row.kind === 'setting' && row.id === 'schuss-options' && Array.isArray(row.data)) shots = (row.data as ShotOpt[]).filter(s => s && typeof s.id === 'string' && s.id !== 'none');
+  }
+  categories.sort((a, b) => a.sortOrder - b.sortOrder);
+  return { products, categories, shots };
+}
 
 function reply(status: number, body: Record<string, unknown>): Response {
   return new Response(JSON.stringify(body), { status, headers: { ...HEADERS, 'Content-Type': 'application/json; charset=utf-8' } });
@@ -246,6 +271,59 @@ Deno.serve(async request => {
     if (error) return reply(503, { error: 'Buchung nicht gespeichert. Bitte erneut senden.' });
     await db.from('pos_mobile_pairings').update({ last_used_at: new Date().toISOString(), phone_seen_at: new Date().toISOString() }).eq('id', pairing.id);
     return reply(200, { ok: true, total: amount });
+  }
+
+
+  // ---- Handykasse: Katalog des Standorts ----
+  if (action === 'catalog_get') {
+    const pairing = await pairingByToken(db, payload.token, 'pfand');
+    if (!pairing) return reply(410, { error: 'Kopplung beendet. Am Tablet neu koppeln.' });
+    const session = await loadSession(db, String(pairing.session_id));
+    if (!session || !isOpen(session.data)) { await revokePairing(db, pairing.id); return reply(410, { error: 'Kasse geschlossen. Kopplung beendet.' }); }
+    const location = String(pairing.location) as Loc;
+    if (!LOCATIONS.includes(location) || location !== session.location) return reply(409, { error: 'Standort passt nicht.' });
+    let catalog;
+    try { catalog = await loadCatalog(db); } catch (cause) { return reply(503, { error: cause instanceof Error ? cause.message : 'Katalog nicht lesbar.' }); }
+    const products = [...catalog.products.values()].filter(p => p.available && typeof p.prices?.[location] === 'number')
+      .sort((a, b) => Number(a.sortOrder) - Number(b.sortOrder))
+      .map(p => ({ id: p.id, name: p.name, categoryId: p.categoryId, hasShot: !!p.hasShot, free: !!p.hasIndividualPrice, price: p.prices[location], pfand: Number(p.pfand?.[location] ?? 0), spirit: p.spiritType ?? null }));
+    const shots = catalog.shots.map(s => ({ id: s.id, name: s.name, price: shotPriceForLocation(s, location) }));
+    await db.from('pos_mobile_pairings').update({ phone_seen_at: new Date().toISOString() }).eq('id', pairing.id);
+    return reply(200, { ok: true, location, categories: catalog.categories, products, shots });
+  }
+
+  // ---- Handykasse: Verkauf buchen (Preis, Pfand, Steuer und Schuss rechnet der Server) ----
+  if (action === 'sale_book') {
+    const pairing = await pairingByToken(db, payload.token, 'pfand');
+    if (!pairing) return reply(410, { error: 'Kopplung beendet. Am Tablet neu koppeln.' });
+    const session = await loadSession(db, String(pairing.session_id));
+    if (!session || !isOpen(session.data)) { await revokePairing(db, pairing.id); return reply(410, { error: 'Kasse geschlossen. Kopplung beendet.' }); }
+    const id = payload.id;
+    if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{8,64}$/.test(id)) return reply(400, { error: 'Bon-ID ungültig.' });
+    const payment = payload.payment;
+    if (payment !== 'cash' && payment !== 'card') return reply(400, { error: 'Zahlart ungültig.' });
+    const location = String(pairing.location) as Loc;
+    if (!LOCATIONS.includes(location) || location !== session.location) return reply(409, { error: 'Standort passt nicht.' });
+    const { data: existing } = await db.from('pos_transactions').select('id, data').eq('id', id).maybeSingle();
+    if (existing) {
+      const prev = existing.data as Record<string, unknown>;
+      if (prev.cashSessionId === session.id && prev.employeeId === pairing.staff_id) return reply(200, { ok: true, duplicate: true, total: prev.total });
+      return reply(409, { error: 'Bon-ID bereits vergeben.' });
+    }
+    const rawLines = Array.isArray(payload.lines) ? payload.lines : [];
+    const lines: SaleLine[] = rawLines.map((l: Record<string, unknown>) => ({ productId: String(l?.productId ?? ''), quantity: Number(l?.quantity), shots: Array.isArray(l?.shots) ? l.shots.map(String) : [] }));
+    let transaction;
+    try {
+      const catalog = await loadCatalog(db);
+      const resolved = resolveLines(lines, catalog.products, catalog.shots, location);
+      transaction = buildSaleTransaction(resolved, location, payment, id, Date.now());
+    } catch (cause) { return reply(422, { error: cause instanceof Error ? cause.message : 'Warenkorb ungültig.' }); }
+    const booked = { ...transaction, cashSessionId: session.id, employeeId: pairing.staff_id, employeeName: pairing.staff_name };
+    const generation = await currentGeneration(db);
+    const { error } = await db.from('pos_transactions').insert({ id, location, timestamp: transaction.timestamp, data: booked, booking_generation: generation });
+    if (error) return reply(503, { error: 'Buchung nicht gespeichert. Bitte erneut senden.' });
+    await db.from('pos_mobile_pairings').update({ last_used_at: new Date().toISOString(), phone_seen_at: new Date().toISOString() }).eq('id', pairing.id);
+    return reply(200, { ok: true, total: transaction.total });
   }
 
   // ---- Administrator: Namensliste für die Auswahl (nur Namen, keine Daten) ----

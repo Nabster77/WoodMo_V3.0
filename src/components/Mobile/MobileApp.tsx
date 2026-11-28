@@ -3,7 +3,9 @@ import { Check, ChevronDown, Loader2, LogOut, MapPin, Minus, Plus, Recycle, Refr
 import { callMobile, MobileApiError, newMobileReceiptId, unpairPhoneOnClose } from '@/lib/mobileApi';
 import { formatCurrency } from '@/lib/format';
 import { APP_VERSION } from '@/lib/appVersion';
+import { installFullscreenToggle } from '@/lib/fullscreenToggle';
 import { SwipeConfirm } from './SwipeConfirm';
+import { HandyKasse } from './HandyKasse';
 
 /**
  * Handy-Modus (27.11.2026): eigene schlanke Seite ohne Kassen-App und ohne Cloud-Konto.
@@ -13,6 +15,9 @@ import { SwipeConfirm } from './SwipeConfirm';
  */
 const PFAND_KEY = 'woodmo_mobile_pfand';
 const ADMIN_KEY = 'woodmo_mobile_admin';
+/** 28.11.: gewählte Ansicht des gekoppelten Handys: 'retoure' (Standard) oder 'kasse'. Gleiche Kopplung, nur andere Ansicht. */
+const VIEW_KEY = 'woodmo_mobile_view';
+type PhoneView = 'retoure' | 'kasse';
 
 function loadSession<T>(key: string): T | null {
   try { const raw = sessionStorage.getItem(key); return raw ? JSON.parse(raw) as T : null; } catch { return null; }
@@ -71,9 +76,11 @@ export function MobileApp() {
   const params = new URLSearchParams(window.location.search);
   const mode = params.get('mobil') === 'admin' ? 'admin' : 'pfand';
   const outdated = useFreshVersion();
-  useEffect(() => { document.documentElement.classList.add('dark'); document.title = mode === 'admin' ? 'WOODMO Übersicht' : 'WOODMO Pfand'; }, [mode]);
+  useEffect(() => { document.documentElement.classList.add('dark'); document.title = mode === 'admin' ? 'WOODMO Übersicht' : 'WOODMO Handy'; }, [mode]);
+  // 28.11.: Doppeltipp auf eine freie Fläche schaltet den Vollbildmodus um (auch im normalen Browser-Tab, wo der Browser es erlaubt).
+  useEffect(() => installFullscreenToggle({ anywhere: true }), []);
   return (
-    <div className="gx-bg min-h-dvh px-3 py-4 text-[15px]">
+    <div className="gx-bg min-h-dvh px-3 py-4 text-[15px]" style={{ touchAction: 'manipulation' }}>
       <div className="mx-auto w-full max-w-md">
         {outdated && (
           <button type="button" onClick={reloadFresh} className="gx-btn gx-btn-warn mb-3 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl font-bold">
@@ -81,7 +88,7 @@ export function MobileApp() {
           </button>
         )}
         {mode === 'admin' ? <AdminMobile /> : <PfandMobile initialCode={params.get('code') ?? ''} />}
-        <p className="gx-muted mt-6 text-center text-[10px]">Version {APP_VERSION}</p>
+        <p className="gx-muted mt-6 text-center text-[10px]">Version {APP_VERSION}{mode !== 'admin' ? ' · Doppeltippen auf freie Fläche: Vollbild' : ''}</p>
       </div>
     </div>
   );
@@ -122,6 +129,7 @@ function PfandMobile({ initialCode }: { initialCode: string }) {
     setBusy(true); setError(null);
     try {
       const result = await callMobile<PfandPairing>('pair_claim', { code: value });
+      saveSession(VIEW_KEY, new URLSearchParams(window.location.search).get('start') === 'kasse' ? 'kasse' : 'retoure');
       saveSession(PFAND_KEY, result); setPairing(result);
       window.history.replaceState(null, '', `${window.location.pathname}?mobil=pfand`);
     } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
@@ -135,7 +143,7 @@ function PfandMobile({ initialCode }: { initialCode: string }) {
   if (!pairing) {
     return (
       <>
-        <Header title="Pfand-Retoure koppeln" sub="Code am Kassentablet unter Menü → Handy koppeln" />
+        <Header title="Handy koppeln" sub="Code am Kassentablet unter Menü → Handykopplung" />
         <div className="gx-panel rounded-3xl p-4">
           <label className="gx-muted mb-2 block text-sm font-semibold">Kopplungscode (6 Ziffern)</label>
           <input value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
@@ -156,7 +164,7 @@ function PfandMobile({ initialCode }: { initialCode: string }) {
       </>
     );
   }
-  return <PfandBooking pairing={pairing} onEnd={() => { saveSession(PFAND_KEY, null); setPairing(null); setCode(''); }} />;
+  return <PfandBooking pairing={pairing} onEnd={() => { saveSession(PFAND_KEY, null); saveSession(VIEW_KEY, null); setPairing(null); setCode(''); }} />;
 }
 
 function PfandBooking({ pairing, onEnd }: { pairing: PfandPairing; onEnd: () => void }) {
@@ -171,7 +179,11 @@ function PfandBooking({ pairing, onEnd }: { pairing: PfandPairing; onEnd: () => 
   const [minimized, setMinimized] = useState(false);
   const [confirmEnd, setConfirmEnd] = useState(false);
   const [endedByUser, setEndedByUser] = useState(false);
+  const [view, setViewState] = useState<PhoneView>(() => loadSession<PhoneView>(VIEW_KEY) === 'kasse' ? 'kasse' : 'retoure');
+  const setView = (next: PhoneView) => { setViewState(next); saveSession(VIEW_KEY, next); };
   const total = count * pairing.pfand_amount;
+  const endFromKasse = useCallback((message: string) => setEnded(message), []);
+  const setKasseBusy = useCallback((value: boolean) => setMobileBusy(value), []);
 
   async function endPairing() {
     setConfirmEnd(false);
@@ -271,35 +283,56 @@ function PfandBooking({ pairing, onEnd }: { pairing: PfandPairing; onEnd: () => 
   }
 
   // Minimiert: nur ein schwebender Knopf; die Kopplung bleibt aktiv (Status wird weiter geprüft).
-  if (minimized && !ended) {
-    return (
-      <div className="flex min-h-[80dvh] items-center justify-center">
-        <button type="button" onClick={() => setMinimized(false)} aria-label="Pfand-Fenster öffnen"
-          className="gx-btn gx-btn-ok fixed bottom-6 right-6 flex h-20 w-20 flex-col items-center justify-center rounded-full text-xs font-extrabold shadow-2xl">
-          <Recycle className="h-8 w-8" /> Pfand
-        </button>
-        <p className="gx-muted max-w-xs text-center text-sm font-semibold">Pfand-Fenster minimiert – Kopplung {pairing.location} bleibt aktiv. Grünen Knopf antippen zum Öffnen.</p>
-      </div>
-    );
-  }
+  // Beide Ansichten bleiben dabei im Speicher (Warenkorb und wartende Bons gehen nicht verloren), sie sind nur ausgeblendet.
+  const minimizedView = minimized && !ended;
+  const retoureBooked = (
+    <>
+      {booked.length > 0 && (
+        <div className="gx-panel mt-3 rounded-2xl p-3">
+          <p className="gx-heading mb-2 text-xs font-bold uppercase tracking-[.12em]">Von diesem Handy</p>
+          <ul className="space-y-1.5">
+            {booked.slice(0, 3).map(renderBooked)}
+          </ul>{booked.length > 3 && (<details className="mt-1.5"><summary className="gx-muted cursor-pointer text-xs font-bold">Weitere {booked.length - 3} anzeigen</summary><ul className="mt-1.5 space-y-1.5">{booked.slice(3).map(renderBooked)}</ul></details>)}
+        </div>
+      )}
+    </>
+  );
 
   return (
     <>
-      <div className="mb-4 flex items-center gap-2">
+      {minimizedView && (
+        <div className="flex min-h-[80dvh] items-center justify-center">
+          <button type="button" onClick={() => setMinimized(false)} aria-label="Handy-Fenster öffnen"
+            className="gx-btn gx-btn-ok fixed bottom-6 right-6 flex h-20 w-20 flex-col items-center justify-center rounded-full text-xs font-extrabold shadow-2xl">
+            <Recycle className="h-8 w-8" /> {view === 'kasse' ? 'Kasse' : 'Pfand'}
+          </button>
+          <p className="gx-muted max-w-xs text-center text-sm font-semibold">Handy-Fenster minimiert – Kopplung {pairing.location} bleibt aktiv. Grünen Knopf antippen zum Öffnen.</p>
+        </div>
+      )}
+      <div hidden={minimizedView}>
+      <div className="mb-3 flex items-center gap-2">
         <div className="min-w-0 flex-1">
           <p className="gx-heading text-xs font-bold uppercase tracking-[.14em]">WOODMO</p>
-          <h1 className="gx-text truncate text-xl font-extrabold">Pfand-Retoure</h1>
-          <p className="gx-muted truncate text-xs font-semibold">{pairing.staff_name} · Handy gekoppelt</p>
+          <h1 className="gx-text truncate text-xl font-extrabold">{view === 'kasse' ? 'Handykasse' : 'Pfand-Retoure'}</h1>
+          <p className="gx-muted truncate text-xs font-semibold">{pairing.location} · {pairing.staff_name} · Handy gekoppelt</p>
         </div>
         {!ended && <button type="button" onClick={() => setMinimized(true)} aria-label="Minimieren (Kopplung bleibt)"
           className="gx-btn flex min-h-12 items-center justify-center gap-1 rounded-xl px-3 text-sm font-bold"><ChevronDown className="h-5 w-5" /> Minimieren</button>}
       </div>
+      {!ended && (
+        <div role="tablist" aria-label="Ansicht" className="gx-panel mb-3 grid grid-cols-2 gap-1 rounded-2xl p-1">
+          {([['kasse', 'Handykasse'], ['retoure', 'Retoure-Modus']] as const).map(([id, label]) => (
+            <button key={id} type="button" role="tab" aria-selected={view === id} onClick={() => setView(id)}
+              className={`gx-btn min-h-11 rounded-xl text-sm font-extrabold ${view === id ? 'gx-btn-pri' : ''}`}>{label}</button>
+          ))}
+        </div>
+      )}
       {!ended && <div className="mb-3"><SwipeConfirm compact direction="right" tone="danger" label="Kopplung aufheben" disabled={busy} onConfirm={() => setConfirmEnd(true)} /></div>}
       {confirmEnd && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" role="alertdialog" aria-modal="true">
           <div className="gx-panel w-full max-w-sm rounded-3xl p-5">
             <p className="text-lg font-extrabold">Wollen Sie wirklich die Kopplung beenden?</p>
-            <p className="gx-muted mt-1 text-sm">Danach sind keine Pfandretouren mit diesem Handy mehr möglich.</p>
+            <p className="gx-muted mt-1 text-sm">Danach sind keine Buchungen mit diesem Handy mehr möglich.</p>
             <div className="mt-5 grid grid-cols-2 gap-3">
               <button type="button" onClick={() => setConfirmEnd(false)} className="gx-btn min-h-14 rounded-xl text-lg font-bold">Nein</button>
               <button type="button" onClick={() => void endPairing()} className="gx-btn gx-btn-danger min-h-14 rounded-xl text-lg font-bold">Ja</button>
@@ -307,19 +340,24 @@ function PfandBooking({ pairing, onEnd }: { pairing: PfandPairing; onEnd: () => 
           </div>
         </div>
       )}
-      <div className="gx-panel mb-3 flex items-center gap-2 rounded-2xl px-4 py-3">
-        <MapPin className="h-5 w-5" />
-        <span className="text-lg font-extrabold">{pairing.location}</span>
-        <span className="gx-muted ml-auto text-sm font-semibold">{formatCurrency(pairing.pfand_amount)} je Stück</span>
-      </div>
       {!online && <p className="mb-3 flex items-center gap-2 text-sm font-bold text-red-500"><span className="h-3 w-3 animate-pulse rounded-full bg-red-500" /> Keine Verbindung</p>}
-      {ended ? (
+      {ended && (
         <div className="gx-panel rounded-3xl p-5 text-center">
           <p className="text-lg font-extrabold text-[color:var(--gx-err)]">{endedByUser ? ended : 'Kopplung beendet'}</p>
           {!endedByUser && <p className="gx-muted mt-1 text-sm">{ended} Bitte neu verbinden.</p>}
           <button type="button" onClick={onEnd} className="gx-btn gx-btn-pri mt-4 min-h-12 w-full rounded-xl font-bold">Neu verbinden</button>
         </div>
-      ) : (
+      )}
+      <div hidden={view !== 'kasse' || Boolean(ended)}>
+        <HandyKasse pairing={pairing} ended={Boolean(ended)} online={online} setOnline={setOnline} onEnded={endFromKasse} setBusy={setKasseBusy} />
+      </div>
+      <div hidden={view !== 'retoure' || Boolean(ended)}>
+      <div className="gx-panel mb-3 flex items-center gap-2 rounded-2xl px-4 py-3">
+        <MapPin className="h-5 w-5" />
+        <span className="text-lg font-extrabold">{pairing.location}</span>
+        <span className="gx-muted ml-auto text-sm font-semibold">{formatCurrency(pairing.pfand_amount)} je Stück</span>
+      </div>
+      {!ended && (
         <div className="gx-panel rounded-3xl p-4">
           <div className="flex items-center justify-between gap-3">
             <button type="button" aria-label="Weniger" onClick={() => choose(count - 1)} className="gx-btn flex h-20 w-20 items-center justify-center rounded-2xl"><Minus className="h-8 w-8" /></button>
@@ -345,14 +383,9 @@ function PfandBooking({ pairing, onEnd }: { pairing: PfandPairing; onEnd: () => 
           <ErrorLine text={error} />
         </div>
       )}
-      {booked.length > 0 && (
-        <div className="gx-panel mt-3 rounded-2xl p-3">
-          <p className="gx-heading mb-2 text-xs font-bold uppercase tracking-[.12em]">Von diesem Handy</p>
-          <ul className="space-y-1.5">
-            {booked.slice(0, 3).map(renderBooked)}
-          </ul>{booked.length > 3 && (<details className="mt-1.5"><summary className="gx-muted cursor-pointer text-xs font-bold">Weitere {booked.length - 3} anzeigen</summary><ul className="mt-1.5 space-y-1.5">{booked.slice(3).map(renderBooked)}</ul></details>)}
-        </div>
-      )}
+      {retoureBooked}
+      </div>
+      </div>
     </>
   );
 }

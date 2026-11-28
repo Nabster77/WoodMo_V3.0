@@ -83,9 +83,10 @@ export async function callMobileAsTablet<T = Record<string, unknown>>(action: st
   return data as T;
 }
 
-export function mobileLink(mode: 'pfand' | 'admin', code?: string): string {
+/** start: Ansicht, in der das Handy nach dem Koppeln beginnt (28.11.: Retoure-Modus oder Handykasse). */
+export function mobileLink(mode: 'pfand' | 'admin', code?: string, start?: 'retoure' | 'kasse'): string {
   const base = `${window.location.origin}${import.meta.env.BASE_URL}`;
-  return `${base}?mobil=${mode}${code ? `&code=${code}` : ''}`;
+  return `${base}?mobil=${mode}${code ? `&code=${code}` : ''}${code && start ? `&start=${start}` : ''}`;
 }
 
 export function newMobileReceiptId(): string {
