@@ -81,7 +81,7 @@ export function MobileApp() {
   useEffect(() => installFullscreenToggle({ anywhere: true }), []);
   return (
     <div className="gx-bg min-h-dvh px-3 py-4 text-[15px]" style={{ touchAction: 'manipulation' }}>
-      <div className="mx-auto w-full max-w-md">
+      <div className="mx-auto w-full max-w-sm">
         {outdated && (
           <button type="button" onClick={reloadFresh} className="gx-btn gx-btn-warn mb-3 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl font-bold">
             <RefreshCw className="h-5 w-5" /> Neue Version – Ansicht aktualisieren
@@ -182,6 +182,10 @@ function PfandBooking({ pairing, onEnd }: { pairing: PfandPairing; onEnd: () => 
   const [view, setViewState] = useState<PhoneView>(() => loadSession<PhoneView>(VIEW_KEY) === 'kasse' ? 'kasse' : 'retoure');
   const setView = (next: PhoneView) => { setViewState(next); saveSession(VIEW_KEY, next); };
   const total = count * pairing.pfand_amount;
+  // Handykasse: Retoure im Warenkorb. Liegt dort schon etwas, wird die Retoure übernommen statt einzeln gebucht.
+  const [cartRetoure, setCartRetoure] = useState(0);
+  const [cartFilled, setCartFilled] = useState(false);
+  const takeIntoCart = () => { if (count < 1) return; setCartRetoure((c) => Math.min(999, c + count)); choose(0); setView('kasse'); };
   const endFromKasse = useCallback((message: string) => setEnded(message), []);
   const setKasseBusy = useCallback((value: boolean) => setMobileBusy(value), []);
 
@@ -349,7 +353,7 @@ function PfandBooking({ pairing, onEnd }: { pairing: PfandPairing; onEnd: () => 
         </div>
       )}
       <div hidden={view !== 'kasse' || Boolean(ended)}>
-        <HandyKasse pairing={pairing} ended={Boolean(ended)} online={online} setOnline={setOnline} onEnded={endFromKasse} setBusy={setKasseBusy} />
+        <HandyKasse pairing={pairing} ended={Boolean(ended)} online={online} setOnline={setOnline} onEnded={endFromKasse} setBusy={setKasseBusy} retoure={cartRetoure} setRetoure={setCartRetoure} onCartFilled={setCartFilled} />
       </div>
       <div hidden={view !== 'retoure' || Boolean(ended)}>
       <div className="gx-panel mb-3 flex items-center gap-2 rounded-2xl px-4 py-3">
@@ -379,7 +383,9 @@ function PfandBooking({ pairing, onEnd }: { pairing: PfandPairing; onEnd: () => 
           </div>
           <p className="mt-4 text-center text-sm font-semibold gx-muted">Auszahlen</p>
           <p className="text-center text-4xl font-black text-[color:var(--gx-ok)]">{formatCurrency(total)}</p>
-          <SwipeConfirm label={count < 1 ? 'Erst Anzahl wählen' : '← Zum Buchen nach links schieben'} disabled={count < 1 || Boolean(ended)} busy={busy} onConfirm={() => void book()} />
+          {cartFilled
+            ? <button type="button" disabled={count < 1 || Boolean(ended)} onClick={takeIntoCart} className="gx-btn gx-btn-ok mt-3 min-h-14 w-full rounded-2xl text-lg font-extrabold disabled:opacity-50">{count < 1 ? 'Erst Anzahl wählen' : 'In Warenkorb übernehmen'}</button>
+            : <SwipeConfirm label={count < 1 ? 'Erst Anzahl wählen' : '← Zum Buchen nach links schieben'} disabled={count < 1 || Boolean(ended)} busy={busy} onConfirm={() => void book()} />}
           <ErrorLine text={error} />
         </div>
       )}

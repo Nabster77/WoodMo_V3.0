@@ -57,8 +57,8 @@ export function applyShotChoice(current: CombinedShot | null, choice: CombinedSh
 export interface ResolvedLine { product: CatalogProduct; quantity: number; shot: CombinedShot | null; unitPrice: number; unitPfand: number }
 
 /** Prüft die Zeilen des Handys gegen den Katalog und berechnet Einzelpreis und Pfand. Wirft Error mit Klartext. */
-export function resolveLines(lines: SaleLine[], products: Map<string, CatalogProduct>, shots: ShotOpt[], location: Loc): ResolvedLine[] {
-  if (lines.length === 0 || lines.length > 60) throw new Error('Warenkorb leer oder zu groß.');
+export function resolveLines(lines: SaleLine[], products: Map<string, CatalogProduct>, shots: ShotOpt[], location: Loc, allowEmpty = false): ResolvedLine[] {
+  if ((lines.length === 0 && !allowEmpty) || lines.length > 60) throw new Error('Warenkorb leer oder zu groß.');
   const out: ResolvedLine[] = [];
   for (const line of lines) {
     const product = products.get(line.productId);
@@ -84,9 +84,13 @@ export function resolveLines(lines: SaleLine[], products: Map<string, CatalogPro
 function addRate(map: Record<number, number>, rate: number, value: number): void {
   if (value) map[rate] = (map[rate] ?? 0) + value;
 }
+const toCents = (value: number) => Math.round(value * 100);
+const PFAND_RETURN_RATE: Record<Loc, number> = { Friedrichshafen: 19, Bregenz: 20 }; // Normalsatz (tax.ts pfandReturnTaxRate)
 
-/** Ein Bon wie am Tablet (reine Ware, Bar oder Karte). Bar: Gegeben = Gesamtbetrag. */
-export function buildSaleTransaction(items: ResolvedLine[], location: Loc, paymentMethod: 'cash' | 'card', id: string, now: number) {
+/** Pfand-Retoure im Bon (Anzahl und Pfand je Stück, wie am Tablet addPfandRetoureToCart). */
+export interface RetoureInput { count: number; unit: number }
+
+function goodsTotals(items: ResolvedLine[], location: Loc) {
   const grossByRate = new Map<number, number>();
   let totalPfand = 0;
   for (const item of items) {
@@ -97,49 +101,104 @@ export function buildSaleTransaction(items: ResolvedLine[], location: Loc, payme
   const subtotal = [...grossByRate.values()].reduce((s, v) => s + v, 0);
   const totalTax = [...grossByRate.entries()].reduce((s, [r, g]) => s + calcTax(g, r), 0);
   const totalNet = [...grossByRate.entries()].reduce((s, [r, g]) => s + calcNet(g, r), 0);
-  const total = subtotal + totalPfand + 0;
+  return { subtotal, totalTax, totalNet, totalPfand };
+}
+
+function goodsItem(item: ResolvedLine, location: Loc, taxByRate: Record<number, number>, pfandTaxByRate: Record<number, number>) {
+  const rate = taxRateForProduct(item.product, location);
+  const gross = item.unitPrice * item.quantity;
+  const net = calcNet(gross, rate);
+  const tax = calcTax(gross, rate);
+  taxByRate[rate] = (taxByRate[rate] ?? 0) + tax;
+  const pfand = item.unitPfand * item.quantity;
+  const pfandTax = calcTax(pfand, rate);
+  addRate(pfandTaxByRate, rate, pfandTax);
+  return {
+    productId: item.product.id,
+    name: item.shot && item.shot.id !== 'none' ? `${item.product.name} + ${item.shot.name}` : item.product.name,
+    price: item.unitPrice,
+    quantity: item.quantity,
+    taxRate: rate,
+    netPrice: net,
+    taxAmount: tax,
+    categoryId: item.product.categoryId,
+    pfand,
+    shotName: item.shot && item.shot.id !== 'none' ? item.shot.name : undefined,
+    ...(pfand ? { pfandTaxRate: rate, pfandNet: calcNet(pfand, rate), pfandTax } : {}),
+  };
+}
+
+function retoureItem(count: number, unit: number, location: Loc, pfandTaxByRate: Record<number, number>) {
+  const price = -unit;
+  const amount = price * count;
+  const rate = PFAND_RETURN_RATE[location];
+  const pfandTax = calcTax(amount, rate);
+  addRate(pfandTaxByRate, rate, pfandTax);
+  return {
+    productId: '__pfand_retoure__', name: 'Pfand-Retoure', price, quantity: count, taxRate: 0, netPrice: price, taxAmount: 0,
+    categoryId: '__pfand__', pfand: amount, isPfandRetoure: true, pfandTaxRate: rate, pfandNet: calcNet(amount, rate), pfandTax,
+  };
+}
+const sumNet = (lines: Array<{ pfandNet?: number }>) => lines.reduce((sum, line) => sum + (line.pfandNet ?? 0), 0);
+
+/** Karte + Retoure: Becher werden zuerst mit dem Pfand der Ware verrechnet (ganze Becher), Rest bar (splitCardRetoure). */
+export function splitCardRetoure(items: ResolvedLine[], retoure: RetoureInput): { covered: number; remaining: number } {
+  const capacity = items.reduce((sum, item) => sum + toCents(item.unitPfand * item.quantity), 0);
+  const unit = Math.abs(toCents(-retoure.unit));
+  const covered = unit > 0 ? Math.min(retoure.count, Math.floor(capacity / unit)) : 0;
+  return { covered, remaining: retoure.count - covered };
+}
+
+/** Bon(s) wie am Tablet (buildCheckoutTransactions): Bar = eine Buchung; Karte mit Rest-Retoure = Karte + Barauszahlung (gleiche paymentSplitId). */
+export function buildSaleTransactions(items: ResolvedLine[], retoure: RetoureInput | null, location: Loc, paymentMethod: 'cash' | 'card', id: string, now: number) {
+  const r = retoure && retoure.count > 0 ? retoure : null;
+  if (items.length === 0 && !r) throw new Error('Warenkorb leer.');
+  const goods = goodsTotals(items, location);
+  const retoureAmount = r ? -r.unit * r.count : 0;
+  const pureRetoure = items.length === 0;
+
+  if (r && !pureRetoure && paymentMethod === 'card') {
+    const { covered, remaining } = splitCardRetoure(items, r);
+    if (remaining > 0) {
+      const splitId = 'split-' + id;
+      const taxByRate: Record<number, number> = {};
+      const cardPfandTax: Record<number, number> = {};
+      const cardItems: Array<Record<string, unknown> & { pfandNet?: number }> = items.map((item) => goodsItem(item, location, taxByRate, cardPfandTax));
+      let coveredAmount = 0;
+      if (covered > 0) { cardItems.push(retoureItem(covered, r.unit, location, cardPfandTax)); coveredAmount = -r.unit * covered; }
+      const card = {
+        id, timestamp: now, items: cardItems, subtotal: goods.subtotal, taxByRate, totalNet: goods.totalNet, totalTax: goods.totalTax,
+        totalPfand: goods.totalPfand + coveredAmount, total: goods.subtotal + goods.totalPfand + coveredAmount,
+        pfandTaxByRate: cardPfandTax, pfandNet: sumNet(cardItems), paymentMethod: 'card', location,
+        paymentSplitId: splitId, paymentSplitRole: 'card-goods',
+      };
+      const payoutPfandTax: Record<number, number> = {};
+      const line = retoureItem(remaining, r.unit, location, payoutPfandTax);
+      const amount = line.price * line.quantity;
+      const payout = {
+        id: id.slice(0, 61) + '-p', timestamp: now + 1, items: [line], subtotal: 0, taxByRate: {}, totalNet: 0, totalTax: 0,
+        totalPfand: amount, total: amount, pfandTaxByRate: payoutPfandTax, pfandNet: sumNet([line]), paymentMethod: 'cash', location,
+        paymentSplitId: splitId, paymentSplitRole: 'cash-pfand-payout',
+      };
+      return [card, payout];
+    }
+  }
 
   const taxByRate: Record<number, number> = {};
   const pfandTaxByRate: Record<number, number> = {};
-  const txItems = items.map((item) => {
-    const rate = taxRateForProduct(item.product, location);
-    const gross = item.unitPrice * item.quantity;
-    const net = calcNet(gross, rate);
-    const tax = calcTax(gross, rate);
-    taxByRate[rate] = (taxByRate[rate] ?? 0) + tax;
-    const pfand = item.unitPfand * item.quantity;
-    const pfandTax = calcTax(pfand, rate);
-    addRate(pfandTaxByRate, rate, pfandTax);
-    return {
-      productId: item.product.id,
-      name: item.shot && item.shot.id !== 'none' ? `${item.product.name} + ${item.shot.name}` : item.product.name,
-      price: item.unitPrice,
-      quantity: item.quantity,
-      taxRate: rate,
-      netPrice: net,
-      taxAmount: tax,
-      categoryId: item.product.categoryId,
-      pfand,
-      shotName: item.shot && item.shot.id !== 'none' ? item.shot.name : undefined,
-      ...(pfand ? { pfandTaxRate: rate, pfandNet: calcNet(pfand, rate), pfandTax } : {}),
-    };
-  });
-  const cashPayment = paymentMethod === 'cash';
-  return {
-    id,
-    timestamp: now,
-    items: txItems,
-    subtotal,
-    taxByRate,
-    totalNet,
-    totalTax,
-    totalPfand: totalPfand + 0,
-    total,
-    pfandTaxByRate,
-    pfandNet: txItems.reduce((sum, line) => sum + (line.pfandNet ?? 0), 0),
-    paymentMethod,
-    amountPaid: cashPayment ? total : undefined,
-    change: cashPayment ? total - total : undefined,
-    location,
-  };
+  const txItems: Array<Record<string, unknown> & { pfandNet?: number }> = items.map((item) => goodsItem(item, location, taxByRate, pfandTaxByRate));
+  if (r) txItems.push(retoureItem(r.count, r.unit, location, pfandTaxByRate));
+  const total = goods.subtotal + goods.totalPfand + retoureAmount;
+  const cashPayment = !pureRetoure && paymentMethod === 'cash';
+  return [{
+    id, timestamp: now, items: txItems, subtotal: goods.subtotal, taxByRate, totalNet: goods.totalNet, totalTax: goods.totalTax,
+    totalPfand: goods.totalPfand + retoureAmount, total, pfandTaxByRate, pfandNet: sumNet(txItems),
+    paymentMethod: pureRetoure ? 'cash' : paymentMethod,
+    amountPaid: cashPayment ? total : undefined, change: cashPayment ? total - total : undefined, location,
+  }];
+}
+
+/** Reiner Warenverkauf ohne Retoure (ein Bon). */
+export function buildSaleTransaction(items: ResolvedLine[], location: Loc, paymentMethod: 'cash' | 'card', id: string, now: number) {
+  return buildSaleTransactions(items, null, location, paymentMethod, id, now)[0];
 }

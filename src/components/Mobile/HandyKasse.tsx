@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Loader2, Minus, Plus, RefreshCw, Search, Trash2, Wine, X } from 'lucide-react';
+import { ChevronDown, ChevronUp, Loader2, Minus, Plus, RefreshCw, Search, Star, Trash2, Wine, X } from 'lucide-react';
 import { callMobile, MobileApiError, newMobileReceiptId } from '@/lib/mobileApi';
 import { formatCurrency } from '@/lib/format';
 import { SwipeConfirm } from './SwipeConfirm';
@@ -7,15 +7,20 @@ import { SwipeConfirm } from './SwipeConfirm';
 /**
  * Handykasse (28.11.2026): kompakter Verkauf auf dem Smartphone, gekoppelt mit derselben Kasse wie der Retoure-Modus.
  * Das Handy schickt nur Artikel, Menge und Schüsse; Preis, Pfand und Steuer berechnet der Server aus dem Katalog.
- * Retouren gibt es hier nicht: dafür der Umschalter oben (Retoure-Modus).
+ * Pfand-Retoure: im Retoure-Modus „In Warenkorb übernehmen“; sie steht dann als eigene Zeile im Warenkorb und wird im selben Bon gebucht.
+ * Favoriten (Stern) sind nur auf diesem Handy gespeichert; Listen zeigen zuerst 6 Artikel, der Rest klappt auf.
  */
-interface Pairing { token: string; location: string; staff_name: string; session_id: string }
+interface Pairing { token: string; location: string; staff_name: string; session_id: string; pfand_amount: number }
 interface CatProduct { id: string; name: string; categoryId: string; hasShot: boolean; free: boolean; price: number; pfand: number; spirit: 'likoer' | 'schnaps' | null }
 interface Catalog { location: string; categories: Array<{ id: string; name: string }>; products: CatProduct[]; shots: Array<{ id: string; name: string; price: number }> }
 interface Line { productId: string; quantity: number; shots: string[] }
-interface Sale { id: string; payment: 'cash' | 'card'; lines: Line[]; total: number; at: number; state: 'ok' | 'pending' | 'queued' | 'error' }
+interface Sale { id: string; payment: 'cash' | 'card'; lines: Line[]; retoure: number; total: number; at: number; state: 'ok' | 'pending' | 'queued' | 'error' }
 
 const CATALOG_KEY = 'woodmo_mobile_catalog';
+const FAV_KEY = 'woodmo_mobile_favorites';
+const FIRST_SHOWN = 6;
+const FAVORITES = '__fav__';
+function readFavorites(): string[] { try { const v = JSON.parse(localStorage.getItem(FAV_KEY) ?? '[]'); return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []; } catch { return []; } }
 const round2 = (v: number) => Math.round(v * 100) / 100;
 const time = (ms: number) => new Date(ms).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
 
@@ -30,14 +35,22 @@ interface Props {
   setOnline: (online: boolean) => void;
   onEnded: (message: string) => void;
   setBusy: (busy: boolean) => void;
+  /** Pfand-Retoure im Warenkorb (Stück), vom Retoure-Modus übernommen. */
+  retoure: number;
+  setRetoure: (count: number | ((current: number) => number)) => void;
+  /** Meldet, ob der Warenkorb etwas enthält (steuert den Retoure-Modus). */
+  onCartFilled: (filled: boolean) => void;
 }
 
-export function HandyKasse({ pairing, ended, online, setOnline, onEnded, setBusy }: Props) {
+export function HandyKasse({ pairing, ended, online, setOnline, onEnded, setBusy, retoure, setRetoure, onCartFilled }: Props) {
   const [catalog, setCatalog] = useState<Catalog | null>(() => readCachedCatalog(pairing.location));
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
-  const [category, setCategory] = useState('all');
+  const [favorites, setFavorites] = useState<string[]>(readFavorites);
+  const [category, setCategory] = useState(() => readFavorites().length > 0 ? FAVORITES : 'all');
+  const [favEdit, setFavEdit] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const [cart, setCart] = useState<Line[]>([]);
   const [payment, setPayment] = useState<'cash' | 'card' | null>(null);
   const [sales, setSales] = useState<Sale[]>([]);
@@ -67,8 +80,15 @@ export function HandyKasse({ pairing, ended, online, setOnline, onEnded, setBusy
 
   const products = useMemo(() => {
     const needle = search.trim().toLocaleLowerCase('de-DE');
-    return (catalog?.products ?? []).filter((p) => (category === 'all' || p.categoryId === category) && (!needle || p.name.toLocaleLowerCase('de-DE').includes(needle)));
-  }, [catalog, category, search]);
+    return (catalog?.products ?? []).filter((p) => (needle || category === 'all' || (category === FAVORITES ? favorites.includes(p.id) : p.categoryId === category)) && (!needle || p.name.toLocaleLowerCase('de-DE').includes(needle)));
+  }, [catalog, category, search, favorites]);
+  const limited = !search.trim() && !favEdit && !expanded && products.length > FIRST_SHOWN;
+  const shownProducts = limited ? products.slice(0, FIRST_SHOWN) : products;
+  const toggleFavorite = (id: string) => setFavorites((prev) => {
+    const next = prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id];
+    try { localStorage.setItem(FAV_KEY, JSON.stringify(next)); } catch { /* privater Modus */ }
+    return next;
+  });
   const byId = useMemo(() => new Map((catalog?.products ?? []).map((p) => [p.id, p])), [catalog]);
   const shotById = useMemo(() => new Map((catalog?.shots ?? []).map((s) => [s.id, s])), [catalog]);
 
@@ -80,6 +100,16 @@ export function HandyKasse({ pairing, ended, online, setOnline, onEnded, setBusy
   const total = round2(cart.reduce((sum, line) => { const u = unit(line); return sum + (u.price + u.pfand) * line.quantity; }, 0));
   const pfandTotal = round2(cart.reduce((sum, line) => sum + unit(line).pfand * line.quantity, 0));
   const count = cart.reduce((sum, line) => sum + line.quantity, 0);
+  // Pfand-Retoure im Bon: Bar = verrechnet; Karte = Becher zuerst mit dem Pfand der Ware verrechnet, Rest bar ausgezahlt (wie am Tablet).
+  const unitPfand = pairing.pfand_amount;
+  const retoureAmount = round2(retoure * unitPfand);
+  const coveredCups = unitPfand > 0 ? Math.min(retoure, Math.floor(Math.round(pfandTotal * 100) / Math.round(unitPfand * 100))) : 0;
+  const cashPayout = round2((retoure - coveredCups) * unitPfand);
+  const hasGoods = cart.length > 0;
+  const filled = hasGoods || retoure > 0;
+  const payAmount = payment === 'card' && hasGoods ? round2(total - coveredCups * unitPfand) : round2(total - retoureAmount);
+  const effectivePayment: 'cash' | 'card' | null = hasGoods ? payment : 'cash';
+  useEffect(() => { onCartFilled(filled); }, [filled, onCartFilled]);
 
   function flash(text: string) { setNotice(text); window.setTimeout(() => setNotice((current) => current === text ? null : current), 1800); }
 
@@ -105,7 +135,7 @@ export function HandyKasse({ pairing, ended, online, setOnline, onEnded, setBusy
 
   async function send(entry: Sale) {
     try {
-      const result = await callMobile<{ total: number }>('sale_book', { token: pairing.token, id: entry.id, payment: entry.payment, lines: entry.lines });
+      const result = await callMobile<{ total: number }>('sale_book', { token: pairing.token, id: entry.id, payment: entry.payment, lines: entry.lines, retoure: entry.retoure });
       setSales((list) => list.map((s) => s.id === entry.id ? { ...s, state: 'ok', total: result.total } : s));
       setOnline(true);
       return true;
@@ -124,12 +154,12 @@ export function HandyKasse({ pairing, ended, online, setOnline, onEnded, setBusy
   }
 
   async function book() {
-    if (sending || ended || cart.length === 0 || !payment) return;
+    if (sending || ended || !filled || !effectivePayment) return;
     setSending(true); setError(null); setBusy(true);
-    const entry: Sale = { id: newMobileReceiptId(), payment, lines: cart, total, at: Date.now(), state: 'pending' };
+    const entry: Sale = { id: newMobileReceiptId(), payment: effectivePayment, lines: cart, retoure, total: round2(total - retoureAmount), at: Date.now(), state: 'pending' };
     setSales((list) => [entry, ...list].slice(0, 20));
     const ok = await send(entry);
-    if (ok) { setCart([]); setPayment(null); }
+    if (ok) { setCart([]); setPayment(null); setRetoure(0); }
     setSending(false); setBusy(false);
   }
 
@@ -169,42 +199,50 @@ export function HandyKasse({ pairing, ended, online, setOnline, onEnded, setBusy
   return (
     <div className="pb-6">
       <div className="flex items-center gap-2">
-        <label className="gx-panel flex min-h-11 flex-1 items-center gap-2 rounded-xl px-3">
+        <label className="gx-panel flex min-h-10 flex-1 items-center gap-2 rounded-xl px-2.5">
           <Search className="h-4 w-4 shrink-0" />
-          <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Artikel suchen" aria-label="Artikel suchen" className="min-w-0 flex-1 bg-transparent text-[15px]" />
+          <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Artikel suchen" aria-label="Artikel suchen" className="min-w-0 flex-1 bg-transparent text-sm" />
           {search && <button type="button" aria-label="Suche leeren" onClick={() => setSearch('')}><X className="h-4 w-4" /></button>}
         </label>
-        <button type="button" aria-label="Artikel neu laden" onClick={() => void load()} className="gx-btn flex h-11 w-11 items-center justify-center rounded-xl"><RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} /></button>
+        <button type="button" aria-label="Favoriten wählen" aria-pressed={favEdit} onClick={() => { setFavEdit((v) => !v); if (!favEdit) setCategory('all'); }} className={`gx-btn flex h-10 w-10 items-center justify-center rounded-xl ${favEdit ? 'gx-btn-pri' : ''}`}><Star className="h-4 w-4" /></button>
+        <button type="button" aria-label="Artikel neu laden" onClick={() => void load()} className="gx-btn flex h-10 w-10 items-center justify-center rounded-xl"><RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} /></button>
       </div>
-      <div className="-mx-1 mt-2 flex gap-1.5 overflow-x-auto px-1 pb-1">
-        {[{ id: 'all', name: 'Alle' }, ...catalog.categories].map((c) => (
-          <button key={c.id} type="button" onClick={() => setCategory(c.id)}
-            className={`gx-btn min-h-9 shrink-0 rounded-full px-3 text-sm font-bold ${category === c.id ? 'gx-btn-pri' : ''}`}>{c.name}</button>
+      <div className="-mx-1 mt-1.5 flex gap-1 overflow-x-auto px-1 pb-1">
+        {[...(favorites.length > 0 && !favEdit ? [{ id: FAVORITES, name: '★ Favoriten' }] : []), { id: 'all', name: 'Alle' }, ...catalog.categories].map((c) => (
+          <button key={c.id} type="button" onClick={() => { setCategory(c.id); setExpanded(false); }}
+            className={`gx-btn min-h-8 shrink-0 rounded-full px-2.5 text-xs font-bold ${category === c.id ? 'gx-btn-pri' : ''}`}>{c.name}</button>
         ))}
       </div>
-      <div className="mt-2 grid grid-cols-3 gap-1.5">
-        {products.map((p) => (
-          <button key={p.id} type="button" onClick={() => add(p)} disabled={ended}
-            className="gx-btn flex min-h-[4.25rem] flex-col items-center justify-center rounded-xl px-1 py-1.5 text-center">
-            <span className="line-clamp-2 text-[13px] font-extrabold leading-tight">{p.name}</span>
-            <span className="gx-muted mt-0.5 text-xs font-bold">{p.free ? 'frei' : formatCurrency(p.price)}{p.pfand > 0 ? ' +P' : ''}</span>
+      {favEdit && <p className="gx-muted mt-1 text-center text-xs font-semibold">Favoriten wählen: Artikel antippen (★), danach oben den Stern wieder tippen.</p>}
+      <div className="mt-1.5 grid grid-cols-3 gap-1">
+        {shownProducts.map((p) => (
+          <button key={p.id} type="button" onClick={() => favEdit ? toggleFavorite(p.id) : add(p)} disabled={ended}
+            className={`gx-btn relative flex min-h-[3.25rem] flex-col items-center justify-center rounded-lg px-1 py-1 text-center ${favEdit && favorites.includes(p.id) ? 'gx-btn-pri' : ''}`}>
+            {favorites.includes(p.id) && <Star className="absolute right-1 top-1 h-3 w-3 fill-current" />}
+            <span className="line-clamp-2 text-xs font-extrabold leading-tight">{p.name}</span>
+            <span className="gx-muted text-[11px] font-bold">{p.free ? 'frei' : formatCurrency(p.price)}{p.pfand > 0 ? ' +P' : ''}</span>
           </button>
         ))}
-        {products.length === 0 && <p className="gx-muted col-span-3 py-4 text-center text-sm">Kein Artikel gefunden.</p>}
+        {products.length === 0 && <p className="gx-muted col-span-3 py-3 text-center text-sm">{category === FAVORITES ? 'Noch keine Favoriten.' : 'Kein Artikel gefunden.'}</p>}
       </div>
+      {!search.trim() && !favEdit && products.length > FIRST_SHOWN && (
+        <button type="button" onClick={() => setExpanded((v) => !v)} className="gx-btn mt-1 flex min-h-8 w-full items-center justify-center gap-1 rounded-lg text-xs font-bold">
+          {expanded ? <><ChevronUp className="h-4 w-4" /> Weniger anzeigen</> : <><ChevronDown className="h-4 w-4" /> Alle {products.length} anzeigen</>}
+        </button>
+      )}
 
-      <div className="gx-panel mt-3 rounded-2xl p-3">
+      <div className="gx-panel mt-2 rounded-2xl p-2.5">
         <div className="flex items-center justify-between">
-          <p className="gx-heading text-xs font-bold uppercase tracking-[.12em]">Warenkorb ({count})</p>
-          {cart.length > 0 && <button type="button" onClick={() => { setCart([]); setPayment(null); }} className="gx-muted text-xs font-bold underline">Leeren</button>}
+          <p className="gx-heading text-xs font-bold uppercase tracking-[.12em]">Warenkorb ({count}{retoure > 0 ? ` + ${retoure} Retoure` : ''})</p>
+          {filled && <button type="button" onClick={() => { setCart([]); setPayment(null); setRetoure(0); }} className="gx-muted text-xs font-bold underline">Leeren</button>}
         </div>
-        {cart.length === 0 && <p className="gx-muted py-3 text-center text-sm">Artikel antippen.</p>}
+        {!filled && <p className="gx-muted py-2 text-center text-sm">Artikel antippen.</p>}
         <ul className="mt-1 divide-y divide-[color:var(--gx-line)]">
           {cart.map((line, index) => {
             const product = byId.get(line.productId);
             const u = unit(line);
             return (
-              <li key={`${line.productId}-${line.shots.join('+')}-${index}`} className="py-2">
+              <li key={`${line.productId}-${line.shots.join('+')}-${index}`} className="py-1.5">
                 <div className="flex items-center gap-2">
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-bold">{product?.name ?? 'Artikel'}</p>
@@ -217,23 +255,39 @@ export function HandyKasse({ pairing, ended, online, setOnline, onEnded, setBusy
                   <button type="button" aria-label="Position löschen" onClick={() => remove(index)} className="flex h-9 w-9 items-center justify-center rounded-lg text-[color:var(--gx-err)]"><Trash2 className="h-4 w-4" /></button>
                 </div>
                 {product?.hasShot && (
-                  <button type="button" onClick={() => setShotLine(index)} className="gx-btn mt-1 flex min-h-8 items-center gap-1 rounded-lg px-2 text-xs font-bold"><Wine className="h-3.5 w-3.5" /> Schuss</button>
+                  <button type="button" onClick={() => setShotLine(index)} className="gx-btn mt-1 flex min-h-7 items-center gap-1 rounded-lg px-2 text-xs font-bold"><Wine className="h-3.5 w-3.5" /> Schuss</button>
                 )}
               </li>
             );
           })}
+          {retoure > 0 && (
+            <li className="py-1.5">
+              <div className="flex items-center gap-1.5">
+                <p className="min-w-0 flex-1 truncate text-sm font-bold">Pfand-Retoure</p>
+                <button type="button" aria-label="Retoure weniger" onClick={() => setRetoure((c) => Math.max(0, c - 1))} className="gx-btn flex h-8 w-8 items-center justify-center rounded-lg"><Minus className="h-4 w-4" /></button>
+                <span className="w-6 text-center text-base font-extrabold">{retoure}</span>
+                <button type="button" aria-label="Retoure mehr" onClick={() => setRetoure((c) => Math.min(999, c + 1))} className="gx-btn flex h-8 w-8 items-center justify-center rounded-lg"><Plus className="h-4 w-4" /></button>
+                <span className="w-16 text-right text-sm font-extrabold text-[color:var(--gx-ok)]">−{formatCurrency(retoureAmount)}</span>
+                <button type="button" aria-label="Retoure entfernen" onClick={() => setRetoure(0)} className="flex h-8 w-8 items-center justify-center rounded-lg text-[color:var(--gx-err)]"><Trash2 className="h-4 w-4" /></button>
+              </div>
+            </li>
+          )}
         </ul>
         {pfandTotal > 0 && <p className="gx-muted mt-1 flex justify-between text-xs font-semibold"><span>darin Pfand</span><span>{formatCurrency(pfandTotal)}</span></p>}
-        <p className="mt-2 flex items-baseline justify-between"><span className="text-sm font-bold">Gesamt</span><span className="text-3xl font-black">{formatCurrency(total)}</span></p>
-        <div className="mt-2 grid grid-cols-2 gap-2">
-          {(['cash', 'card'] as const).map((method) => (
-            <button key={method} type="button" onClick={() => setPayment(method)} disabled={cart.length === 0 || ended}
-              className={`gx-btn min-h-12 rounded-xl text-base font-extrabold ${payment === method ? 'gx-btn-ok' : ''}`}>{method === 'cash' ? 'Bar' : 'Karte'}</button>
-          ))}
-        </div>
-        <div className="mt-2">
-          <SwipeConfirm label={cart.length === 0 ? 'Erst Artikel wählen' : !payment ? 'Erst Bar oder Karte wählen' : '← Zum Buchen nach links schieben'}
-            disabled={cart.length === 0 || !payment || ended} busy={sending} onConfirm={() => void book()} />
+        <p className="mt-1.5 flex items-baseline justify-between"><span className="text-sm font-bold">{hasGoods ? (payment === 'card' && retoure > 0 ? 'Karte' : 'Gesamt') : retoure > 0 ? 'Auszahlen' : 'Gesamt'}</span><span className="text-2xl font-black">{formatCurrency(hasGoods ? payAmount : retoureAmount)}</span></p>
+        {hasGoods && retoure > 0 && payment === 'card' && cashPayout > 0 && <p className="mt-0.5 flex justify-between text-sm font-extrabold text-[color:var(--gx-ok)]"><span>Bar auszahlen</span><span>{formatCurrency(cashPayout)}</span></p>}
+        {hasGoods && retoure > 0 && payment === 'cash' && payAmount < 0 && <p className="mt-0.5 text-sm font-extrabold text-[color:var(--gx-ok)]">Bar auszahlen: {formatCurrency(-payAmount)}</p>}
+        {hasGoods && (
+          <div className="mt-1.5 grid grid-cols-2 gap-1.5">
+            {(['cash', 'card'] as const).map((method) => (
+              <button key={method} type="button" onClick={() => setPayment(method)} disabled={ended}
+                className={`gx-btn min-h-10 rounded-xl text-base font-extrabold ${payment === method ? 'gx-btn-ok' : ''}`}>{method === 'cash' ? 'Bar' : 'Karte'}</button>
+            ))}
+          </div>
+        )}
+        <div className="mt-1.5">
+          <SwipeConfirm compact label={!filled ? 'Erst Artikel wählen' : !effectivePayment ? 'Erst Bar oder Karte wählen' : '← Zum Buchen nach links schieben'}
+            disabled={!filled || !effectivePayment || ended} busy={sending} onConfirm={() => void book()} />
         </div>
         {error && <p role="alert" className="mt-2 rounded-xl border border-[color:var(--gx-err)] px-3 py-2 text-sm font-semibold text-[color:var(--gx-err)]">{error}</p>}
       </div>

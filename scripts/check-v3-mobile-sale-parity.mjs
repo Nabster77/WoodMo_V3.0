@@ -8,7 +8,7 @@ import { buildCheckoutTransactions, checkoutTotals } from '../src/lib/checkoutTr
 import { applyShotChoice } from '../src/lib/shotCombine.ts';
 import { shotPriceForLocation } from '../src/lib/shotCatalog.ts';
 import { getTaxByRate, transactionNet, transactionTax } from '../src/lib/tax.ts';
-import { buildSaleTransaction, resolveLines } from '../supabase/functions/woodmo-v3-mobile/checkout.ts';
+import { buildSaleTransaction, buildSaleTransactions, resolveLines } from '../supabase/functions/woodmo-v3-mobile/checkout.ts';
 
 const round2 = (v) => Math.round(v * 100) / 100;
 let seed = 20261128;
@@ -64,6 +64,30 @@ for (let n = 0; n < 4000; n++) {
   assert.ok(server.id && ['cash', 'card'].includes(server.paymentMethod) && ['Friedrichshafen', 'Bregenz'].includes(server.location) && server.total >= 0);
   checked++;
 }
+
+// Mit Pfand-Retoure im selben Bon (Bar, Karte mit Verrechnung/Barauszahlung, reine Retoure).
+const RETOURE_PRODUCT = { id: '__pfand_retoure__', name: 'Pfand-Retoure', categoryId: '__pfand__', imageUrl: '', taxClass: 'zero', available: true, sortOrder: 999999, hasShot: false, prices: { Friedrichshafen: 0, Bregenz: 0 }, pfand: { Friedrichshafen: 0, Bregenz: 0 } };
+let retoureChecked = 0;
+for (let n = 0; n < 3000; n++) {
+  const location = pick(['Friedrichshafen', 'Bregenz']);
+  const payment = pick(['cash', 'card']);
+  const unit = pick([1, 2, 3, 2.5]);
+  const count = 1 + Math.floor(rnd() * 6);
+  const lines = [];
+  for (let k = 0, c = Math.floor(rnd() * 4); k < c; k++) lines.push({ productId: pick(products).id, quantity: 1 + Math.floor(rnd() * 5), shots: [] });
+  const items = lines.map((line) => { const product = catalog.get(line.productId); return { product, quantity: line.quantity, shot: null, unitPrice: product.prices[location], unitPfand: product.pfand[location] }; });
+  items.push({ product: RETOURE_PRODUCT, quantity: count, shot: null, unitPrice: -unit, unitPfand: 0, isPfandRetoure: true });
+  const now = 1_800_000_000_000 + n;
+  let k = 0;
+  const tablet = buildCheckoutTransactions({ items, location, paymentMethod: payment, given: checkoutTotals(items, location).total, now, makeId: () => (k++ === 2 ? `tx-${n}-p` : `tx-${n}`) });
+  const server = buildSaleTransactions(resolveLines(lines, catalog, shots, location, true), { count, unit }, location, payment, `tx-${n}`, now);
+  assert.equal(server.length, tablet.length, `Retoure-Bon ${n}: Anzahl Buchungen`);
+  // Tablet: split-Id aus makeId ("split-tx-n") und Auszahlungs-Id; Server nutzt dieselbe Form.
+  assert.deepEqual(normalize(server), normalize(tablet), `Retoure-Bon ${n} weicht ab`);
+  for (const t of server) assert.ok(t.id.length <= 64 && /^[A-Za-z0-9_-]+$/.test(t.id));
+  retoureChecked++;
+}
+console.log(`Handykasse: ${retoureChecked} Bons mit Retoure identisch zum Tablet.`);
 
 // Fehlerfälle: Server lehnt ab statt falsch zu buchen.
 const bad = (lines, msg) => assert.throws(() => resolveLines(lines, catalog, shots, 'Bregenz'), msg);

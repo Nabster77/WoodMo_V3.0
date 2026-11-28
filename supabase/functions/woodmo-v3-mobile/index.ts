@@ -7,7 +7,7 @@
  */
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2.57.4';
 import { verifyExistingStaffPassword } from './passwordProof.ts';
-import { buildSaleTransaction, resolveLines, shotPriceForLocation, type CatalogProduct, type Loc, type SaleLine, type ShotOpt } from './checkout.ts';
+import { buildSaleTransactions, resolveLines, shotPriceForLocation, type CatalogProduct, type Loc, type SaleLine, type ShotOpt } from './checkout.ts';
 
 const HEADERS = {
   'Access-Control-Allow-Origin': '*',
@@ -312,18 +312,25 @@ Deno.serve(async request => {
     }
     const rawLines = Array.isArray(payload.lines) ? payload.lines : [];
     const lines: SaleLine[] = rawLines.map((l: Record<string, unknown>) => ({ productId: String(l?.productId ?? ''), quantity: Number(l?.quantity), shots: Array.isArray(l?.shots) ? l.shots.map(String) : [] }));
-    let transaction;
+    // Pfand-Retoure im selben Bon (Handykasse): Anzahl vom Handy, Betrag je Stück aus der Kopplung.
+    const retoureCount = payload.retoure === undefined || payload.retoure === null ? 0 : Number(payload.retoure);
+    if (!Number.isInteger(retoureCount) || retoureCount < 0 || retoureCount > 999) return reply(400, { error: 'Retoure-Anzahl ung\u00fcltig (0\u2013999).' });
+    const retoure = retoureCount > 0 ? { count: retoureCount, unit: Number(pairing.pfand_amount) } : null;
+    let transactions;
     try {
       const catalog = await loadCatalog(db);
-      const resolved = resolveLines(lines, catalog.products, catalog.shots, location);
-      transaction = buildSaleTransaction(resolved, location, payment, id, Date.now());
-    } catch (cause) { return reply(422, { error: cause instanceof Error ? cause.message : 'Warenkorb ungültig.' }); }
-    const booked = { ...transaction, cashSessionId: session.id, employeeId: pairing.staff_id, employeeName: pairing.staff_name };
+      const resolved = resolveLines(lines, catalog.products, catalog.shots, location, retoure !== null);
+      transactions = buildSaleTransactions(resolved, retoure, location, payment, id, Date.now());
+    } catch (cause) { return reply(422, { error: cause instanceof Error ? cause.message : 'Warenkorb ung\u00fcltig.' }); }
     const generation = await currentGeneration(db);
-    const { error } = await db.from('pos_transactions').insert({ id, location, timestamp: transaction.timestamp, data: booked, booking_generation: generation });
+    // Alle Teilbuchungen in EINER Anweisung: entweder alle oder keine.
+    const { error } = await db.from('pos_transactions').insert(transactions.map(t => ({
+      id: t.id, location, timestamp: t.timestamp, booking_generation: generation,
+      data: { ...t, cashSessionId: session.id, employeeId: pairing.staff_id, employeeName: pairing.staff_name },
+    })));
     if (error) return reply(503, { error: 'Buchung nicht gespeichert. Bitte erneut senden.' });
     await db.from('pos_mobile_pairings').update({ last_used_at: new Date().toISOString(), phone_seen_at: new Date().toISOString() }).eq('id', pairing.id);
-    return reply(200, { ok: true, total: transaction.total });
+    return reply(200, { ok: true, total: transactions.reduce((sum, t) => sum + Number(t.total), 0) });
   }
 
   // ---- Administrator: Namensliste für die Auswahl (nur Namen, keine Daten) ----
