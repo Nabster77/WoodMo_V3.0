@@ -28,12 +28,13 @@ assert.match(posHandle, /\{!handleVisible && \(\s*<button type="button" onClick=
 assert.match(posHandle, /\{handleVisible && <button type="button" onPointerDown=\{onHandleDown\}/);
 console.log('WARENKORB-GRIFF: blendet nach 5 s aus, Streifen zeigt ihn wieder.');
 
-// Einlage ohne Begründung; Ausgabe weiter mit Grund (Wunsch 18.11.2026).
+// Einlage ohne Tippen, aber mit Herkunft per Tipp (18.11. / 28.11.2026); Ausgabe mit verständlichem Grund.
 const entryDialog = readFileSync('src/components/POS/CashEntryDialog.tsx', 'utf8');
-assert.match(entryDialog, /onSave\(a, isDeposit \? 'Einlage' : reason\.trim\(\)\)/);
+assert.match(entryDialog, /onSave\(a, isDeposit \? `Einlage: \$\{depositReason\}` : reason\.trim\(\)\)/);
+assert.match(entryDialog, /DEPOSIT_REASONS\.map/);
 assert.match(entryDialog, /\{!isDeposit && <div>\s*<label[^>]*>Beschreibung \/ Grund<\/label>/);
-assert.match(entryDialog, /disabled=\{!validAmount \|\| \(!isDeposit && !reason\.trim\(\)\)\}/);
-console.log('EINLAGE: ohne Begründung, Ausgabe mit Grund.');
+assert.match(entryDialog, /disabled=\{!validAmount \|\| !reasonOk\}/);
+console.log('EINLAGE: Herkunft per Tipp, Ausgabe mit verständlichem Grund.');
 
 // Dunkler Modus ist Standard; hell nur nach eigener Wahl auf dem Gerät (Wunsch 18.11.2026).
 const themeHook = readFileSync('src/hooks/useTheme.ts', 'utf8');

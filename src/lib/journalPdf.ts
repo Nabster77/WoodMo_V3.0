@@ -148,12 +148,34 @@ const LOCATION_META: Record<Location, { sub: string; color: string; bar: string 
   Bregenz: { sub: 'Bregenz', color: '#1e3a8a', bar: '#2563eb' },
 };
 
+/**
+ * Bons vor der Pfand-MwSt-Umstellung haben kein pfandNet: ihr Pfand wurde ohne
+ * Steuer gebucht und fehlte deshalb in „Netto (inkl. Pfand)“ – im
+ * Jahresjournal 2026 waren es 1.581,00 €, Netto + MwSt ≠ Gesamt kassiert.
+ * Nur für Journale: Bons, MwSt und abgeschlossene Tagesabschlüsse bleiben
+ * unverändert (MwSt-Korrektur alter Bons = Korrekturblatt).
+ */
+export function legacyPfandNet(t: Transaction): number {
+  if (t.pfandNet !== undefined && t.pfandNet !== null) return 0;
+  const reversing = (t as Partial<StornoJournalTransaction>).isStornoProjection === true;
+  let flow = 0;
+  for (const item of t.items) {
+    if (item.isPfandRetoure) {
+      const amount = Math.abs(item.pfand || item.price * item.quantity);
+      flow += reversing ? amount : -amount;
+    } else {
+      flow += item.pfand;
+    }
+  }
+  return flow;
+}
+
 export function computeJournalStats(txs: Transaction[]): LocationStats {
   let total = 0, totalNet = 0, pfandTax = 0, pfandCollected = 0, pfandReturned = 0, count = 0, stornoCount = 0;
   const taxByRate: Record<number, number> = {};
   for (const t of txs) {
     total += t.subtotal;
-    totalNet += transactionNet(t);
+    totalNet += transactionNet(t) + legacyPfandNet(t);
     pfandTax += transactionPfandTax(t);
     const reversing = (t as Partial<StornoJournalTransaction>).isStornoProjection === true;
     if (reversing) stornoCount++;
@@ -390,8 +412,8 @@ function pfandSaldoDisplay(saldo: number): string {
 }
 
 function pfandSaldoLabel(saldo: number): string {
-  if (saldo > 0) return 'Pfandgewinn';
-  if (saldo < 0) return 'Pfandverlust';
+  // Pfand ist eine Verbindlichkeit gegenüber den Gästen, kein Gewinn/Verlust.
+  void saldo;
   return 'Pfandsaldo';
 }
 

@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { isMeaningfulReason, reasonProblem } from '@/lib/reasonQuality';
 import { ClipboardList, FileDown, LockKeyhole, ShieldCheck, X } from 'lucide-react';
 import type { CashSession, StaffUser, Transaction } from '@/types';
 import type { StornoRecord } from '@/lib/stornoRules';
@@ -41,7 +42,7 @@ export function BonlisteDialog({ session, transactions, stornos, staff, currentC
   const [completed, setCompleted] = useState<StornoRecord | null>(null);
   const [idempotencyId, setIdempotencyId] = useState(() => crypto.randomUUID());
 
-  const canSubmit = Boolean(selected && available.has(selected.id) && reason.trim().length >= 3 &&
+  const canSubmit = Boolean(selected && available.has(selected.id) && isMeaningfulReason(reason) &&
     reason.trim().length <= 500 && password && !busy && (testMode || online && cloudReady));
 
   const select = (receipt: Transaction) => {
@@ -177,10 +178,11 @@ export function BonlisteDialog({ session, transactions, stornos, staff, currentC
                       {online ? cloudError || 'Storno-Dienst noch nicht vollständig eingerichtet.' : 'Offline: Stornieren gesperrt.'}
                     </p>
                   )}
-                  <label className="block text-xs font-semibold">Begründung (Pflichtfeld, 3–500 Zeichen)
+                  <label className="block text-xs font-semibold">Begründung (Pflichtfeld, verständlicher Grund, 5–500 Zeichen)
                     <textarea rows={2} value={reason} maxLength={500}
                       onChange={(event) => { setReason(event.target.value); setConfirming(false); setError(''); }}
                       className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2 text-sm text-gray-900 dark:border-slate-600 dark:bg-slate-900 dark:text-white" />
+                    {reason.trim() && reasonProblem(reason) && <span role="alert" className="mt-1 block font-semibold text-red-600 dark:text-red-400">{reasonProblem(reason)}</span>}
                   </label>
                   <label className="block text-xs font-semibold">Persönliches Mitarbeiterpasswort zur Bestätigung
                     <input type="password" autoComplete="off" value={password}
