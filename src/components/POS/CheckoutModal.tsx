@@ -50,7 +50,7 @@ export function CheckoutModal({ items, location, onComplete, onPaid, onCancel, c
   // Cash leaving the drawer with this receipt (Pfand payout or negative cash total).
   const cashOut = splitPayout ? cashPayout : (isPfandOnly || paymentMethod === 'cash') && total < 0 ? -total : 0;
   const cashShort = cashAvailable !== undefined && cashOut > 0.004 && cashAvailable - cashOut < -0.004;
-  // 29.11.: Karte nur bei Betrag über 0 €; nie ein Minusbetrag (reine Pfandausgabe bleibt erlaubt).
+  // 29.11.: Karte nur bei Betrag über 0 €. Bar bleibt immer möglich (auch 0 € und Minus = Geld zurück).
   const blockReason = checkoutBlockReason(items, location, paymentMethod);
   const cardBlocked = !isPfandOnly && total <= 0.004;
   const canPay = !saving && !paid && !cashShort && !blockReason && (isPfandOnly || (!!paymentMethod && !(paymentMethod === 'cash' && given < total)));
@@ -196,7 +196,7 @@ export function CheckoutModal({ items, location, onComplete, onPaid, onCancel, c
           )}
 
           </>)}
-                    {(blockReason || (cardBlocked && total > -0.004)) && <p role="alert" className="rounded-xl border border-amber-500 p-2 text-sm text-amber-700 dark:text-amber-300">{blockReason ?? 'Bei 0 € ist keine Kartenzahlung möglich. Bitte BAR wählen.'}</p>}
+                    {cardBlocked && <p role="alert" className="rounded-xl border border-amber-500 p-2 text-sm text-amber-700 dark:text-amber-300">Bei 0 € oder Minusbetrag ist keine Kartenzahlung möglich. Bitte BAR wählen.</p>}
                     {cashShort && <p role="alert" className="rounded-xl border border-red-500 p-2 text-sm text-red-600 dark:text-red-300">Nicht genug Bargeld in der Kasse: Bestand {formatCurrency(cashAvailable ?? 0)}, Auszahlung {formatCurrency(cashOut)}. Bitte zuerst eine Einlage buchen.</p>}
                     {saveError && <p role="alert" className="rounded-xl border border-red-500 p-2 text-sm text-red-600 dark:text-red-300">Buchung nicht gespeichert: {saveError}</p>}
           <button

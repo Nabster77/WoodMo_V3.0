@@ -1,6 +1,5 @@
 // WOODMO V3: Sperre in der Bezahl-Maske (Betreiber-Vorgabe 29.11.2026).
-// Karte nur bei Bon über 0 €, nie ein Minusbetrag; Bar bei 0 € wird gebucht;
-// reine Pfandausgabe bleibt eine erlaubte Barbuchung.
+// Karte nur bei Bon über 0 €. Bar bleibt immer buchbar (0 € und Minus = Geld zurück).
 import { register } from 'tsx/esm/api';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
@@ -31,11 +30,10 @@ try {
   test('Gleicher Bon 0 € per Bar: erlaubt (wird gebucht)', () => {
     assert.equal(at([line(zirbe, 1), retoure(3, 1)], 'cash'), null);
   });
-  test('Minusbetrag aus Ware + Retoure: weder Bar noch Karte', () => {
+  test('Minusbetrag (mehr Rückgabe als Ware): Bar erlaubt, Karte gesperrt', () => {
     const items = [line(zirbe, 1), retoure(9, 3)];
-    assert.match(at(items, 'cash') ?? '', /Minusbetrag/);
+    assert.equal(at(items, 'cash'), null);
     assert.match(at(items, 'card') ?? '', /Minusbetrag/);
-    assert.match(at(items, null) ?? '', /Minusbetrag/);
   });
   test('Reine Pfandausgabe bleibt erlaubt', () => {
     assert.equal(at([retoure(9, 3)], 'cash'), null);
@@ -48,7 +46,7 @@ try {
   test('Kaffee + 1 Becher zurück: Karte erlaubt (Betrag über 0 €)', () => {
     assert.equal(at([line(kaffee, 1), retoure(3, 1)], 'card'), null);
   });
-  test('Ohne Zahlart gewählt, 0 €: nur Karte ist gesperrt, kein Fehler vor der Wahl', () => {
+  test('Ohne Zahlart gewählt: keine Sperre vor der Wahl', () => {
     assert.equal(at([line(zirbe, 1), retoure(3, 1)], null), null);
   });
   console.log(`checkout-block: ${passed} Prüfungen bestanden`);

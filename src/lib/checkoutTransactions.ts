@@ -188,17 +188,16 @@ export interface BuildOptions {
 }
 
 /**
- * Betreiber-Vorgabe 29.11.2026: Karte nur bei einem Bon über 0 €; ein Bon aus Ware und
- * Pfand-Retoure darf nie einen Minusbetrag ergeben. Bar bei genau 0 € wird gebucht.
- * Eine reine Pfand-Retoure (Pfandausgabe) bleibt eine erlaubte Barbuchung.
- * Rückgabe: Hinweistext, wenn der Bon so nicht gebucht werden darf, sonst null.
- * Wird von der Bezahl-Maske geprüft (dort bucht der Bediener); der Beleg-Aufbau selbst bleibt unverändert.
+ * Betreiber-Vorgabe 29.11.2026: Karte nur bei einem Bon über 0 €. Bei 0 € oder Minusbetrag
+ * (Rückgabe überwiegt) wird bar gebucht: bei 0 € zahlt der Kunde nichts, bei Minus wird bar
+ * zurückgegeben. Bar bleibt immer buchbar, auch bei 0 € und im Minus.
+ * Rückgabe: Hinweistext, wenn die Zahlart so nicht gebucht werden darf, sonst null.
+ * Wird von der Bezahl-Maske geprüft (dort bucht der Bediener); der Beleg-Aufbau bleibt unverändert.
  */
 export function checkoutBlockReason(items: readonly CartItem[], location: Location, paymentMethod: PaymentMethod | null): string | null {
   const { total, isPfandOnly } = checkoutTotals(items, location);
   if (items.length === 0 || isPfandOnly) return null;
-  if (total < -0.004) return 'Der Bon ergibt einen Minusbetrag und kann nicht gebucht werden. Bitte die Pfand-Retoure getrennt als Pfandausgabe buchen.';
-  if (paymentMethod === 'card' && total <= 0.004) return 'Bei 0 € ist keine Kartenzahlung möglich. Bitte BAR wählen.';
+  if (paymentMethod === 'card' && total <= 0.004) return 'Bei 0 € oder Minusbetrag ist keine Kartenzahlung möglich. Bitte BAR wählen.';
   return null;
 }
 
