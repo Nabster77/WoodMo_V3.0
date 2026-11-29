@@ -91,5 +91,4 @@ assert.match(app, /closeOtherWindows\(\)\)\.busy/, 'Update beendet andere Fenste
 // 29.11.: Handy-Kopplung bleibt bei Sperre/App-Wechsel/Update-Neuladen bestehen
 assert.doesNotMatch(mobile, /unpairPhoneOnClose|addEventListener\('pagehide'/, 'Handy beendet die Kopplung nicht mehr beim Schließen oder Sperren');
 assert.match(mobile, /localStorage\.setItem\(key, text\)/, 'Kopplung zusätzlich dauerhaft gespeichert');
-assert.match(app, /keepPairingsForReload\(true\)[\s\S]{0,120}activatePublishedUpdate/, 'Update-Neuladen widerruft keine Kopplungen');
-assert.match(readFileSync(new URL('../src/lib/mobileApi.ts', import.meta.url), 'utf8'), /if \(keepForUpdateReload\) return;/);
+assert.doesNotMatch(app, /revokePairingsOnClose|callMobileAsTablet\('pair_revoke', \{ session_id: pairSessionId \}\)\.then\(\(\) => \{ setPhonePaired/, 'Neuladen der Kasse widerruft keine Kopplungen');

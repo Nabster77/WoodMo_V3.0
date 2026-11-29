@@ -65,7 +65,7 @@ import { installStyledAlert } from '@/lib/styledAlert';
 import { MIDNIGHT_PENDING_KEY, idleReached, idleThresholdMs, isTestBuild, lastActivityAt, markActivity, noteActivityAt } from '@/lib/idleGuard';
 import { withUpdateTimeout, autoUpdateAllowed, dayChanged, DAY_KEY, MIDNIGHT_KEY, midnightActive } from '@/lib/updateGate';
 import { PhonePairDialog } from '@/components/POS/PhonePairDialog';
-import { callMobileAsTablet, keepPairingsForReload, revokePairingsOnClose } from '@/lib/mobileApi';
+import { callMobileAsTablet } from '@/lib/mobileApi';
 import { installFullscreenToggle } from '@/lib/fullscreenToggle';
 import { serveFileTransfers } from '@/lib/fileTransfer';
 import { DIAG_EVENT, diagnosticsTick, getDeviceId, getDiagMode, installDiagErrorCapture, type DiagCommand, type DiagContext, type DiagHandlers } from '@/lib/diagnostics';
@@ -449,21 +449,14 @@ export default function App({ adminStartup = false }: { adminStartup?: boolean }
       void callMobileAsTablet<{ active: number; total?: number; phone_active_at?: number | null }>('pair_heartbeat', { session_id: pairSessionId })
         .then((result) => { if (result.phone_active_at) noteActivityAt(result.phone_active_at); setPhonePaired(result.active > 0); setPhoneLost(result.active === 0 && (result.total ?? 0) > 0); }).catch(() => undefined);
     };
-    // Kassen-App wurde neu geöffnet (vorher geschlossen): alte Handy-Kopplungen dieser Kasse enden, erst danach Lebenszeichen.
-    if (!pairStartupDone.current) {
-      pairStartupDone.current = true;
-      void callMobileAsTablet('pair_revoke', { session_id: pairSessionId }).then(() => { setPhonePaired(false); setPhoneLost(false); }).catch(() => undefined).finally(beat);
-    } else beat();
+    // 29.11.: Neuladen/Update der Kasse beendet Handy-Kopplungen NICHT mehr. Wird die Kassen-App wirklich geschlossen, bleibt das Lebenszeichen aus
+    // und der Server beendet die Kopplung nach höchstens 10 Minuten.
+    pairStartupDone.current = true;
+    beat();
     const timer = window.setInterval(beat, 15_000);
     return () => window.clearInterval(timer);
   }, [pairSessionId, testMode]);
   // Kassen-App wird geschlossen (Tab/App weg): Kopplungen sofort beenden. Bildschirmsperre oder Hintergrund zählt nicht.
-  useEffect(() => {
-    if (!pairSessionId) return;
-    const onPageHide = (event: PageTransitionEvent) => { if (!event.persisted) revokePairingsOnClose(pairSessionId); };
-    window.addEventListener('pagehide', onPageHide);
-    return () => window.removeEventListener('pagehide', onPageHide);
-  }, [pairSessionId, testMode]);
   // Kassensitzung endet (Tagesabschluss, abgeschlossen): Kopplungen dieser Sitzung enden, Anzeige zurücksetzen.
   const previousPairSession = useRef<string | null>(null);
   useEffect(() => {
@@ -742,14 +735,12 @@ export default function App({ adminStartup = false }: { adminStartup?: boolean }
           syncedCashDigest.current = null;
           throw new Error('Der Kassenstand hat sich seit dem Abgleich geändert. Bitte erneut synchronisieren.');
         }
-        keepPairingsForReload(true); // Update-Neuladen beendet die Handy-Kopplung nicht
         await activatePublishedUpdate(candidate);
       })(), 180_000, 'Die Aktivierung');
       setInitialSetupPending(false);
       setUpdatePhase('reload');
       window.location.reload();
     } catch (error) {
-      keepPairingsForReload(false);
       setUpdateError(readableSyncError(error));
       setUpdatePhase(syncedCashDigest.current ? 'synced' : 'sync-error');
     } finally {
