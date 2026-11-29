@@ -44,3 +44,4 @@ await assert.rejects(gate.withUpdateTimeout(new Promise(() => undefined), 20, 'T
 assert.equal(await gate.withUpdateTimeout(Promise.resolve(5), 1000, 'Test'), 5);
 assert.equal((app.match(/withUpdateTimeout\(/g) ?? []).length, 3, 'prepare, sync, finish haben ein Zeitlimit');
 assert.match(readFileSync(new URL('../src/lib/supabaseClient.ts', import.meta.url), 'utf8'), /withLockTimeout/);
+assert.match(app, /Testmodus aktiv: Das Update wird im aktiven Modus installiert/, 'Testmodus: Meldung statt endlosem Prüfen');

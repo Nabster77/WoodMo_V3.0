@@ -577,7 +577,12 @@ export default function App({ adminStartup = false }: { adminStartup?: boolean }
   // abgeschlossen sind. Ohne Cloud-Antwort gilt das Update als nicht freigegeben.
   const [registerStatus, setRegisterStatus] = useState<RegisterStatus | null>(null);
   useEffect(() => {
-    if (updatePhase !== 'offer' || testMode) return;
+    if (updatePhase !== 'offer') return;
+    // 29.11.: Im Testmodus gibt es keine Cloud-Prüfung: klare Meldung statt endlosem „Wird geprüft …“.
+    if (testMode) {
+      setRegisterStatus({ ready: false, allClosed: false, lines: ['Testmodus aktiv: Das Update wird im aktiven Modus installiert. Bitte zuerst den Testmodus beenden.'] });
+      return;
+    }
     let active = true;
     setRegisterStatus(null);
     const check = () => void checkRegistersClosedInCloud().then((status) => { if (active) setRegisterStatus(status); });
