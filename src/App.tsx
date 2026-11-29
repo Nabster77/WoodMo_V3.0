@@ -752,7 +752,7 @@ export default function App({ adminStartup = false }: { adminStartup?: boolean }
         await checkStartupData();
         if ((await readPendingOutbox()).length) throw new Error('Es sind noch lokale Übertragungen offen. Bitte erneut synchronisieren.');
         syncedCashDigest.current = await startupCashDigest();
-      })(), 150_000, 'Der Cloud-Abgleich');
+      })(), 150_000, 'Der Cloud-Abgleich', async () => (await readPendingOutbox()).length);
       setSyncPercent(100);
       setUpdatePhase('synced');
     } catch (error) {

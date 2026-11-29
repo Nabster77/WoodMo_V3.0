@@ -41,11 +41,22 @@ export function autoUpdateAllowed(input: AutoUpdateInput): boolean {
   return input.allClosed || !input.openLocalSession || input.midnightPassed;
 }
 
-/** Jeder Schritt des Update-Ablaufs hat ein Zeitlimit: nie endlos „hängen“, immer Fehlermeldung + „Erneut“. */
-export function withUpdateTimeout<T>(work: Promise<T>, ms: number, step: string): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
+/**
+ * Jeder Schritt des Update-Ablaufs hat ein Zeitlimit: nie endlos „hängen“, immer Fehlermeldung + „Erneut“.
+ * Mit `progress` (z. B. Zahl der noch offenen Übertragungen) läuft das Limit nur bei Stillstand ab:
+ * Solange sich der Wert ändert, wird gearbeitet und die Frist beginnt neu.
+ */
+export function withUpdateTimeout<T>(work: Promise<T>, ms: number, step: string, progress?: () => Promise<number>): Promise<T> {
+  let deadline = Date.now() + ms;
+  let last: number | null = null;
+  let checker: ReturnType<typeof setInterval> | undefined;
   const limit = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`${step} dauert zu lange. Bitte andere WOODMO-Fenster schließen und erneut versuchen.`)), ms);
+    checker = setInterval(() => {
+      if (progress) void progress().then((value) => {
+        if (value !== last) { last = value; deadline = Date.now() + ms; }
+      }).catch(() => undefined);
+      if (Date.now() > deadline) reject(new Error(`${step} dauert zu lange. Bitte andere WOODMO-Fenster schließen und erneut versuchen.`));
+    }, 1000);
   });
-  return Promise.race([work, limit]).finally(() => clearTimeout(timer));
+  return Promise.race([work, limit]).finally(() => clearInterval(checker));
 }
