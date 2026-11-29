@@ -25,6 +25,13 @@ function appVersion(): string {
 }
 const releaseNotes = JSON.parse(readFileSync(new URL('./src/releaseNotes.json', import.meta.url), 'utf8'));
 const WOODMO_BUILD = { version: releaseNotes.version ?? appVersion(), commit: gitCommit(), builtAt: new Date().toISOString(), title: releaseNotes.title, notes: releaseNotes.notes };
+/** 29.11.: Der App-Name (blaue Titelleiste) zeigt die installierte Version. Die Zeichenkette 'WOODMO Kassen-App Version 3.0' bleibt im Quelltext
+ * unverändert (das Test-Build-Skript ersetzt sie durch 'WOODMO TEST'); hier wird nur die Versionsnummer angepasst bzw. angehängt. */
+function withVersionName<T extends { name: string }>(manifest: T): T {
+  const version = String(WOODMO_BUILD.version);
+  const name = manifest.name.endsWith(' Version 3.0') ? manifest.name.replace(/3\.0$/, version) : `${manifest.name} ${version}`;
+  return { ...manifest, name };
+}
 const workerBuild = `${WOODMO_BUILD.commit}:${WOODMO_BUILD.builtAt}`;
 const workerGuard = `woodmo-update-${WOODMO_BUILD.commit}-${Date.parse(WOODMO_BUILD.builtAt)}.js`;
 
@@ -109,7 +116,7 @@ self.addEventListener('message', event => {
       filename: workerScript,
       ...(testReplay ? { injectRegister: null } : {}),
       includeAssets: ['woodmo-v3-logo.png', 'woodmo-v3-logo.svg', 'apple-touch-icon.png'],
-      manifest: {
+      manifest: withVersionName({
         name: 'WOODMO Kassen-App Version 3.0',
         short_name: 'WOODMO V3',
         description: 'Kassensystem für Friedrichshafen & Bregenz — installierbar als App auf Tablet & Smartphone.',
@@ -128,7 +135,7 @@ self.addEventListener('message', event => {
           { src: `${base}pwa-maskable-192.png`, sizes: '192x192', type: 'image/png', purpose: 'maskable' },
           { src: `${base}pwa-maskable-512.png`, sizes: '512x512', type: 'image/png', purpose: 'maskable' },
         ],
-      },
+      }),
       workbox: {
         importScripts: [workerGuard],
         globPatterns: ['**/*.{js,css,html,ico,png,svg,webp,woff,woff2}'],

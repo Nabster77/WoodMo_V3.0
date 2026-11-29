@@ -125,6 +125,8 @@ export default function App({ adminStartup = false }: { adminStartup?: boolean }
   const [headerAction, setHeaderAction] = useState<HeaderAction>(null);
   const [cashierLoginRequest, setCashierLoginRequest] = useState(0);
   const [testMode] = useState<boolean>(isTestMode());
+  // 29.11.: Fenstertitel zeigt die installierte Version (nach einem Update sofort die neue).
+  useEffect(() => { document.title = `WOODMO Kassen-App Version ${APP_VERSION}`; }, []);
   const [modeConfirm, setModeConfirm] = useState<null | 'to-test' | 'to-active'>(null);
   const [resetArchive, setResetArchive] = useState<{
     pendingReceipts: number; pendingSessions: number; localSnapshots: number;
