@@ -155,6 +155,18 @@ export function CheckoutModal({ items, location, onComplete, onPaid, onCancel, c
           {/* Cash given + change */}
           {paymentMethod === 'cash' && (
             <div className="space-y-2 rounded-xl bg-gray-50 p-3 dark:bg-gray-900/40">
+              {/* 29.11.: Schnellbuttons tragen den Geldschein in „Gegeben“ ein; nochmals tippen = leeren (passend). */}
+              <div className="grid grid-cols-6 gap-1.5" role="group" aria-label="Schnellauswahl Gegeben">
+                {[5, 10, 20, 50, 100, 200].map((note) => {
+                  const active = givenEntered && Math.abs(given - note) < 0.004;
+                  return (
+                    <button key={note} type="button" onClick={() => setGivenAmount(active ? '' : String(note))}
+                      className={`min-h-10 rounded-lg border text-sm font-bold transition active:scale-95 ${active ? 'border-green-600 bg-green-600 text-white' : 'border-gray-200 bg-white text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200'}`}>
+                      {note} €
+                    </button>
+                  );
+                })}
+              </div>
               <div>
                 <label className="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">Gegeben</label>
                 <input

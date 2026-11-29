@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { Loader2, LogIn, AlertTriangle } from 'lucide-react';
 import { supabase } from '@/lib/supabaseClient';
+import { readStoredAuthUser, type StoredAuthUser } from '@/lib/storedAuthSession';
 
 const ACCOUNT_DOMAIN = 'kasse.local';
 
@@ -11,18 +12,30 @@ interface Props {
 
 export function CloudLoginGate({ children }: Props) {
   const [session, setSession] = useState<Session | null | undefined>(undefined);
+  /** Gespeicherte Anmeldung, die gerade nicht erneuert werden konnte (offline/Neustart): Kasse läuft weiter, kein Anmeldefenster. */
+  const [stored, setStored] = useState<StoredAuthUser | null>(null);
 
   useEffect(() => {
     if (!supabase) return;
     let active = true;
-    supabase.auth.getSession().then(({ data }) => {
-      if (active) setSession(data.session);
-    });
+    const load = () => supabase!.auth.getSession().then(({ data }) => {
+      if (!active) return;
+      setSession(data.session);
+      setStored(data.session ? null : readStoredAuthUser());
+    }).catch(() => { if (active) { setSession(null); setStored(readStoredAuthUser()); } });
+    void load();
     const { data } = supabase.auth.onAuthStateChange((_event, next) => {
       setSession(next);
+      setStored(next ? null : readStoredAuthUser());
     });
+    // Gespeicherte Anmeldung, aber noch keine gültige Sitzung: regelmäßig und bei Netzrückkehr erneut versuchen.
+    const retry = () => { void load(); };
+    const timer = window.setInterval(retry, 20_000);
+    window.addEventListener('online', retry);
     return () => {
       active = false;
+      window.clearInterval(timer);
+      window.removeEventListener('online', retry);
       data.subscription.unsubscribe();
     };
   }, []);
@@ -35,6 +48,7 @@ export function CloudLoginGate({ children }: Props) {
       </div>
     );
   }
+  if (!session && stored) return <div className="contents" key={stored.id}>{children(stored.email.toLowerCase() === `admin@${ACCOUNT_DOMAIN}`)}</div>;
   if (!session) return <LoginForm />;
   return <div className="contents" key={session.user.id}>{children(session.user.email?.toLowerCase() === `admin@${ACCOUNT_DOMAIN}`)}</div>;
 }
@@ -72,6 +86,7 @@ function LoginForm() {
         <div className="space-y-1 text-center">
           <h1 className="text-lg font-bold text-gray-900 dark:text-gray-100">Tablet-Kasse anmelden</h1>
           <p className="text-sm text-gray-500 dark:text-gray-400">Melden Sie sich bei der KassenCloud an.</p>
+          <p className="text-xs font-semibold text-gray-500 dark:text-gray-400">Das Cloud-Passwort kennt nur der Administrator. Bitte den Administrator rufen.</p>
         </div>
 
         <label className="block space-y-1">
