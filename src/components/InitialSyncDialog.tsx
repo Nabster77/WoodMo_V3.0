@@ -1,3 +1,5 @@
+import { useSyncProgress, syncProgressText } from '@/hooks/useSyncProgress';
+
 export type UpdatePhase = 'offer' | 'preparing' | 'prepared' | 'folder-check' | 'folder' |
   'syncing' | 'sync-error' | 'synced' | 'activating' | 'reload';
 
@@ -20,6 +22,10 @@ interface Props {
 }
 
 export function InitialSyncDialog({ phase, version, installedVersion, notes, ready, registers, error, percent, onPrepare, onContinue, onRetry, onActivate, onDismiss, onReload }: Props) {
+  const progress = useSyncProgress(phase === 'syncing');
+  const shownPercent = phase === 'syncing' && progress.total > 0
+    ? Math.max(percent, Math.min(79, 20 + Math.round(60 * (progress.total - progress.pending) / progress.total)))
+    : percent;
   const syncing = phase === 'syncing' || phase === 'sync-error' || phase === 'synced';
   const title = phase === 'offer' ? 'Achtung, ein neues Update ist verfügbar'
     : phase === 'prepared' ? 'Update vorbereitet'
@@ -52,8 +58,12 @@ export function InitialSyncDialog({ phase, version, installedVersion, notes, rea
         {phase === 'preparing' && <p role="status">Update-Dateien und Kassendaten werden geprüft …</p>}
         {phase === 'prepared' && <p>Informationen zu den Änderungen finden Sie in der Verwaltung unter Info.</p>}
         {phase === 'folder-check' && <p role="status">Der Speicherort wird geprüft …</p>}
-        {syncing && <progress aria-label="Synchronisierungsfortschritt" max={100} value={percent} className="h-3 w-full accent-emerald-600" />}
-        {phase === 'syncing' && <p role="status">Kassendaten werden abgeglichen …</p>}
+        {syncing && <progress aria-label="Synchronisierungsfortschritt" max={100} value={shownPercent} className="h-3 w-full accent-emerald-600" />}
+        {phase === 'syncing' && <div role="status" className="space-y-1">
+          <p className="flex items-center gap-2 font-semibold"><span aria-hidden className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-emerald-600 border-t-transparent" />Kassendaten werden abgeglichen …</p>
+          <p className="text-sm tabular-nums">{syncProgressText(progress)}</p>
+          <p className="text-xs text-slate-500">Die App arbeitet noch. Bitte warten und das Fenster nicht schließen. Bei vielen Buchungen kann das einige Minuten dauern.</p>
+        </div>}
         {phase === 'synced' && <div role="status" className="space-y-1">
           <p className="font-semibold">Cloud-Synchronisierung erfolgreich</p>
           <p>Alle erforderlichen Daten wurden aktualisiert. Das Update kann abgeschlossen werden.</p>

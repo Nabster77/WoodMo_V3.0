@@ -82,6 +82,26 @@ async function uploadPendingChanges(reconcileReset: () => Promise<void>, pullClo
   }
 }
 
+/**
+ * 29.11.: Ein hängender Abgleich (blockierte Sperre, z. B. zweites WOODMO-Fenster, oder Netz ohne Antwort) darf nie ewig laufen:
+ * nach 90 s ohne Fortschritt Fehler, danach geht ein neuer Versuch. Solange sich die Zahl der offenen Übertragungen
+ * verringert, wird gearbeitet – dann läuft die Frist nicht ab (große Warteschlange nach Import/langer Offline-Zeit).
+ */
+function withSyncTimeout(work: Promise<SyncResult>, ms = 90_000): Promise<SyncResult> {
+  let deadline = Date.now() + ms;
+  let last: number | null = null;
+  let checker = 0;
+  const limit = new Promise<SyncResult>((resolve) => {
+    checker = window.setInterval(() => {
+      void readPendingOutbox().then((entries) => {
+        if (entries.length !== last) { last = entries.length; deadline = Date.now() + ms; }
+      }).catch(() => undefined);
+      if (Date.now() > deadline) resolve({ ok: false, error: 'Der Cloud-Abgleich antwortet nicht. Bitte andere WOODMO-Fenster oder -Tabs auf diesem Gerät schließen, die App neu öffnen und erneut versuchen.' });
+    }, 1000);
+  });
+  return Promise.race([work, limit]).finally(() => window.clearInterval(checker));
+}
+
 export function useCloudSync(
   transactions: Transaction[],
   cashSessions: CashSession[],
@@ -156,7 +176,7 @@ export function useCloudSync(
     if (restorePausedRef.current || rebaseAfterRestoreRef.current) {
       return Promise.resolve({ ok: true });
     }
-    inFlightRef.current ??= (async () => {
+    inFlightRef.current ??= withSyncTimeout((async () => {
       const catalogResult = await syncCatalog();
       const bookingResult = await uploadPendingChanges(async () => {
       if (testMode) return;
@@ -219,7 +239,7 @@ export function useCloudSync(
         }
       }
       return bookingResult;
-    })().finally(() => {
+    })()).finally(() => {
       inFlightRef.current = null;
     });
     return inFlightRef.current;

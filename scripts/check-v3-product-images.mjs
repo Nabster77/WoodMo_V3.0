@@ -58,7 +58,7 @@ assert.match(pos, /favoriteEdit && favoriteEditShown\s*\?/, 'abgewählte bleiben
 assert.match(pos, /setFavoriteEditShown\(null\);/, 'Fertig: abgewählte verschwinden');
 // Warenkorb: SCHUSS zwischen Name und Menge, Details aufklappbar, Gesamt immer sichtbar.
 const cartRow = readFileSync('src/components/POS/CartItemRow.tsx', 'utf8');
-assert.ok(cartRow.indexOf("'SCHUSS ✎' : '+ SCHUSS'") < cartRow.indexOf('Menge verringern'), 'SCHUSS vor der Mengeneingabe');
+assert.ok(cartRow.indexOf('<ShotButton') < cartRow.indexOf('Menge verringern'), 'SCHUSS vor der Mengeneingabe');
 const summary = readFileSync('src/components/POS/CartSummary.tsx', 'utf8');
 assert.match(summary, /const DETAILS_KEY = 'pos_cart_details_open';/);
 assert.match(summary, /\{detailsOpen && <>/);
@@ -113,7 +113,7 @@ assert.match(pos, /loadJSON<boolean>\(TILE_IMAGES_KEY, false\) === true/);
   assert.doesNotMatch(app, /Offline-Quarantäne:/);
   console.log('SICHERHEITSARCHIV: Hinweis nur für Admins und nur bei nicht übertragenen Bons/Kassen.');
 }
-assert.match(pos, /openDialogAfterConfirmedClose\.current = true;\n\s*const result = await onCloseCash/);
+assert.match(pos, /openDialogAfterConfirmedClose\.current = !onAfterClose;\n\s*const result = await onCloseCash/);
 assert.match(readFileSync('src/components/Admin/AdminScreen.tsx','utf8'), /<LiveSessionOverview transactions=\{overviewTransactions\}/);
 
 // Bilder an/aus je Warengruppe (Wunsch 18.11.2026 17:59), pro Gerät.

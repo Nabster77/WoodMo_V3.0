@@ -39,7 +39,7 @@ console.log('UPDATES: Hintergrundprüfung, bestätigte Aktivierung und Cloud-Abg
 assert.match(app, /if \(readDeviceSetup\(\)\?\.archiveMode === 'folder' && await archiveFolderStatus\(\) !== 'missing'\)/);
 assert.match(read('src/components/DeviceSetupDialog.tsx'), /\{selection \? 'Bestätigen' : 'Ordner wählen'\}/, 'eine Schaltfläche: Ordner wählen -> Bestätigen');
 assert.match(app, /setInitialSetupPending\(true\);\s*if \(canOpenSetup\) setUpdatePhase\('folder'\);/);
-assert.match(app, /await activatePublishedUpdate\(candidate\);\s*setInitialSetupPending\(false\);/);
+assert.match(app, /await activatePublishedUpdate\(candidate\);\s*\}\)\(\), 180_000, 'Die Aktivierung'\);\s*setInitialSetupPending\(false\);/);
 assert.match(app, /if \(updatePhase === 'folder'\) setUpdatePhase\('prepared'\);/, 'Abbrechen kehrt nur zurück');
 // Manueller PDF-Export nennt immer den Speicherort.
 const pdfFile = read('src/lib/journalPdfFile.ts');

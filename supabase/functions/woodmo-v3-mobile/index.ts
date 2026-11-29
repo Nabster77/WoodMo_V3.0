@@ -65,6 +65,20 @@ function namedKey(name: string, fallback: string): string {
   return Deno.env.get(fallback) ?? '';
 }
 const round2 = (v: number) => Math.round(v * 100) / 100;
+/** 29.11.: Tagesgrenzen (Europa/Berlin) für die Kalenderauswahl der Mobilen Kassenübersicht. */
+function berlinOffsetMs(ts: number): number {
+  const part = new Intl.DateTimeFormat('en-US', { timeZone: 'Europe/Berlin', timeZoneName: 'longOffset' }).formatToParts(new Date(ts)).find(p => p.type === 'timeZoneName')?.value ?? 'GMT+01:00';
+  const m = /GMT([+-])(\d{1,2}):?(\d{2})?/.exec(part);
+  return m ? (m[1] === '-' ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3] ?? 0)) * 60_000 : 3_600_000;
+}
+function berlinDayRange(date: string): { start: number; end: number } | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
+  const utc = Date.parse(`${date}T00:00:00Z`);
+  if (!Number.isFinite(utc)) return null;
+  const start = utc - berlinOffsetMs(utc - 7_200_000);
+  const next = utc + 86_400_000;
+  return { start, end: next - berlinOffsetMs(next - 7_200_000) - 1 };
+}
 function randomToken(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(32));
   return Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
@@ -95,6 +109,13 @@ async function currentGeneration(db: SupabaseClient): Promise<number> {
 async function loadSession(db: SupabaseClient, id: string) {
   const { data } = await db.from('pos_cash_sessions').select('id, location, data, booking_generation').eq('id', id).maybeSingle();
   return data as { id: string; location: string; data: Record<string, unknown>; booking_generation: number } | null;
+}
+/** 29.11.: Testmodus der Kasse. Kopplung mit session_id 'TEST:…' gehört zu keiner Cloud-Kasse; das Handy rechnet und zeigt alles, bucht aber NIE. */
+const TEST_PREFIX = 'TEST:';
+const isTestId = (id: unknown): boolean => typeof id === 'string' && id.startsWith(TEST_PREFIX);
+async function sessionOrTest(db: SupabaseClient, id: string, location: string) {
+  if (isTestId(id)) return { id, location, data: {} as Record<string, unknown>, booking_generation: 0 };
+  return loadSession(db, id);
 }
 async function revokePairing(db: SupabaseClient, id: unknown): Promise<void> {
   if (typeof id === 'string') await db.from('pos_mobile_pairings').update({ revoked_at: new Date().toISOString() }).eq('id', id).is('revoked_at', null);
@@ -145,19 +166,21 @@ Deno.serve(async request => {
       return reply(200, { ok: true });
     }
     if (action === 'pair_heartbeat') {
-      const open = await loadSession(db, sessionId);
+      const open = await sessionOrTest(db, sessionId, '');
       if (!open || !isOpen(open.data)) {
         await db.from('pos_mobile_pairings').update({ revoked_at: new Date().toISOString() }).eq('session_id', sessionId).eq('kind', 'pfand').is('revoked_at', null);
         return reply(200, { active: 0 });
       }
       const { data } = await db.from('pos_mobile_pairings').update({ tablet_seen_at: new Date().toISOString() })
         .eq('session_id', sessionId).eq('kind', 'pfand').is('revoked_at', null).not('claimed_at', 'is', null)
-        .gt('expires_at', new Date().toISOString()).select('id, phone_seen_at');
+        .gt('expires_at', new Date().toISOString()).select('id, phone_seen_at, last_used_at');
+      // 29.11.: Letzte echte Bedienung am Handy (Antippen, Buchung) – das Tablet zählt sie für die Inaktivitäts-Prüfung mit.
+      const phoneActiveAt = (data ?? []).reduce((max, row) => Math.max(max, row.last_used_at ? Date.parse(String(row.last_used_at)) || 0 : 0), 0);
       // total: alle noch gültigen Kopplungen; active: davon Handys mit aktueller Meldung (Rest = Verbindung abgebrochen, Handy meldet sich wieder).
-      return reply(200, { active: (data ?? []).filter(phoneAlive).length, total: (data ?? []).length });
+      return reply(200, { active: (data ?? []).filter(phoneAlive).length, total: (data ?? []).length, phone_active_at: phoneActiveAt || null });
     }
     if (action === 'pair_list') {
-      const open = await loadSession(db, sessionId);
+      const open = await sessionOrTest(db, sessionId, '');
       if (!open || !isOpen(open.data)) {
         await db.from('pos_mobile_pairings').update({ revoked_at: new Date().toISOString() }).eq('session_id', sessionId).eq('kind', 'pfand').is('revoked_at', null);
         return reply(200, { pairings: [] });
@@ -169,9 +192,9 @@ Deno.serve(async request => {
         : new Date(row.code_expires_at).getTime() > Date.now());
       return reply(200, { pairings: active });
     }
-    const session = await loadSession(db, sessionId);
+    const session = await sessionOrTest(db, sessionId, String(payload.location ?? ''));
     if (!session || !isOpen(session.data)) return reply(409, { error: 'Diese Kasse ist in der Cloud nicht offen. Bitte zuerst abgleichen.' });
-    if (session.location !== payload.location) return reply(409, { error: 'Standort passt nicht zur Kasse.' });
+    if (session.location !== payload.location || !LOCATIONS.includes(session.location)) return reply(409, { error: 'Standort passt nicht zur Kasse.' });
     const pfandAmount = Number(payload.pfand_amount);
     if (!Number.isFinite(pfandAmount) || pfandAmount <= 0 || pfandAmount > 50) return reply(400, { error: 'Pfandbetrag ungültig.' });
     const staffId = payload.staff_id, staffName = payload.staff_name;
@@ -201,14 +224,14 @@ Deno.serve(async request => {
     const { data: row } = await db.from('pos_mobile_pairings').select('*').eq('code', code).eq('kind', 'pfand')
       .is('claimed_at', null).is('revoked_at', null).gt('code_expires_at', new Date().toISOString()).maybeSingle();
     if (!row) { await recordFail(db, key); return reply(404, { error: 'Code unbekannt oder abgelaufen. Am Tablet neu koppeln.' }); }
-    const session = await loadSession(db, row.session_id);
+    const session = await sessionOrTest(db, row.session_id, String(row.location));
     if (!session || !isOpen(session.data)) return reply(409, { error: 'Die Kasse ist nicht mehr offen.' });
     const token = randomToken();
     const { data: claimed } = await db.from('pos_mobile_pairings')
       .update({ claimed_at: new Date().toISOString(), phone_seen_at: new Date().toISOString(), token_hash: await sha(token), code: null })
       .eq('id', row.id).is('claimed_at', null).select('id').maybeSingle();
     if (!claimed) return reply(409, { error: 'Code wurde bereits verwendet.' });
-    return reply(200, { token, location: row.location, session_id: row.session_id, staff_name: row.staff_name, pfand_amount: Number(row.pfand_amount) });
+    return reply(200, { token, location: row.location, session_id: row.session_id, staff_name: row.staff_name, pfand_amount: Number(row.pfand_amount), test: isTestId(row.session_id) });
   }
 
   // ---- Handy: Kopplung selbst beenden (X → Ja) ----
@@ -223,17 +246,21 @@ Deno.serve(async request => {
   if (action === 'pfand_status') {
     const pairing = await pairingByToken(db, payload.token, 'pfand');
     if (!pairing) return reply(410, { error: 'Kopplung beendet.' });
-    const session = await loadSession(db, String(pairing.session_id));
+    const session = await sessionOrTest(db, String(pairing.session_id), String(pairing.location));
     if (!session || !isOpen(session.data)) { await revokePairing(db, pairing.id); return reply(410, { error: 'Kasse geschlossen. Kopplung beendet.' }); }
-    await db.from('pos_mobile_pairings').update({ phone_seen_at: new Date().toISOString() }).eq('id', pairing.id);
-    return reply(200, { ok: true, expires_at: pairing.expires_at, location: pairing.location, staff_name: pairing.staff_name, pfand_amount: Number(pairing.pfand_amount) });
+    // Meldet das Handy eine Bedienung der letzten 30 s, gilt das als Aktivität (last_used_at); reiner Statuskontakt nicht.
+    const activeAgo = Number(payload.active_ago_ms);
+    const seen: Record<string, string> = { phone_seen_at: new Date().toISOString() };
+    if (Number.isFinite(activeAgo) && activeAgo >= 0 && activeAgo < 30_000) seen.last_used_at = new Date(Date.now() - activeAgo).toISOString();
+    await db.from('pos_mobile_pairings').update(seen).eq('id', pairing.id);
+    return reply(200, { ok: true, expires_at: pairing.expires_at, location: pairing.location, staff_name: pairing.staff_name, pfand_amount: Number(pairing.pfand_amount), test: isTestId(pairing.session_id) });
   }
 
   // ---- Handy: Pfand-Retoure buchen ----
   if (action === 'pfand_book') {
     const pairing = await pairingByToken(db, payload.token, 'pfand');
     if (!pairing) return reply(410, { error: 'Kopplung beendet. Am Tablet neu koppeln.' });
-    const session = await loadSession(db, String(pairing.session_id));
+    const session = await sessionOrTest(db, String(pairing.session_id), String(pairing.location));
     if (!session || !isOpen(session.data)) { await revokePairing(db, pairing.id); return reply(410, { error: 'Kasse geschlossen. Kopplung beendet.' }); }
     const id = payload.id, count = Number(payload.count);
     if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{8,64}$/.test(id)) return reply(400, { error: 'Bon-ID ungültig.' });
@@ -266,6 +293,7 @@ Deno.serve(async request => {
       pfandTaxByRate: { [rate]: pfandTax }, pfandNet, paymentMethod: 'cash', location,
       cashSessionId: session.id, employeeId: pairing.staff_id, employeeName: pairing.staff_name,
     };
+    if (isTestId(pairing.session_id)) return reply(200, { ok: true, total: amount, test: true }); // Testmodus: nichts speichern
     const generation = await currentGeneration(db);
     const { error } = await db.from('pos_transactions').insert({ id, location, timestamp: now, data: transaction, booking_generation: generation });
     if (error) return reply(503, { error: 'Buchung nicht gespeichert. Bitte erneut senden.' });
@@ -278,7 +306,7 @@ Deno.serve(async request => {
   if (action === 'catalog_get') {
     const pairing = await pairingByToken(db, payload.token, 'pfand');
     if (!pairing) return reply(410, { error: 'Kopplung beendet. Am Tablet neu koppeln.' });
-    const session = await loadSession(db, String(pairing.session_id));
+    const session = await sessionOrTest(db, String(pairing.session_id), String(pairing.location));
     if (!session || !isOpen(session.data)) { await revokePairing(db, pairing.id); return reply(410, { error: 'Kasse geschlossen. Kopplung beendet.' }); }
     const location = String(pairing.location) as Loc;
     if (!LOCATIONS.includes(location) || location !== session.location) return reply(409, { error: 'Standort passt nicht.' });
@@ -296,7 +324,7 @@ Deno.serve(async request => {
   if (action === 'sale_book') {
     const pairing = await pairingByToken(db, payload.token, 'pfand');
     if (!pairing) return reply(410, { error: 'Kopplung beendet. Am Tablet neu koppeln.' });
-    const session = await loadSession(db, String(pairing.session_id));
+    const session = await sessionOrTest(db, String(pairing.session_id), String(pairing.location));
     if (!session || !isOpen(session.data)) { await revokePairing(db, pairing.id); return reply(410, { error: 'Kasse geschlossen. Kopplung beendet.' }); }
     const id = payload.id;
     if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{8,64}$/.test(id)) return reply(400, { error: 'Bon-ID ungültig.' });
@@ -322,6 +350,7 @@ Deno.serve(async request => {
       const resolved = resolveLines(lines, catalog.products, catalog.shots, location, retoure !== null);
       transactions = buildSaleTransactions(resolved, retoure, location, payment, id, Date.now());
     } catch (cause) { return reply(422, { error: cause instanceof Error ? cause.message : 'Warenkorb ung\u00fcltig.' }); }
+    if (isTestId(pairing.session_id)) return reply(200, { ok: true, total: transactions.reduce((sum, t) => sum + Number(t.total), 0), test: true }); // Testmodus: nichts speichern
     const generation = await currentGeneration(db);
     // Alle Teilbuchungen in EINER Anweisung: entweder alle oder keine.
     const { error } = await db.from('pos_transactions').insert(transactions.map(t => ({
@@ -376,24 +405,30 @@ Deno.serve(async request => {
     const generation = await currentGeneration(db);
     const { data: sessionRows } = await db.from('pos_cash_sessions').select('id, location, data').eq('booking_generation', generation);
     const allRows = sessionRows ?? [];
-    const open = allRows.filter(row => isOpen(row.data as Record<string, unknown>));
+    const dayRange = typeof payload.date === 'string' ? berlinDayRange(payload.date) : null;
+    const closedAtOf0 = (d: Record<string, unknown>) => Number(d.closedAt ?? d.dailyCloseFinalizedAt ?? 0);
+    const open = dayRange ? [] : allRows.filter(row => isOpen(row.data as Record<string, unknown>));
+    const dayRows = dayRange ? allRows.filter(row => {
+      const d = row.data as Record<string, unknown>;
+      return Number(d.openedAt ?? 0) <= dayRange.end && (isOpen(d) || closedAtOf0(d) + 60_000 >= dayRange.start);
+    }) : [];
     const openLocations = new Set(open.map(row => row.location));
     const closedAtOf = (d: Record<string, unknown>) => Number(d.closedAt ?? d.dailyCloseFinalizedAt ?? 0);
     const latestClosed = new Map<string, (typeof allRows)[number]>();
-    for (const row of allRows) {
+    if (!dayRange) for (const row of allRows) {
       if (isOpen(row.data as Record<string, unknown>) || openLocations.has(row.location)) continue;
       const prev = latestClosed.get(row.location);
       if (!prev || closedAtOf(row.data as Record<string, unknown>) > closedAtOf(prev.data as Record<string, unknown>)) latestClosed.set(row.location, row);
     }
     const result = [];
-    for (const row of [...open, ...latestClosed.values()]) {
+    for (const row of dayRange ? dayRows : [...open, ...latestClosed.values()]) {
       const s = row.data as Record<string, unknown>;
       const isClosedRow = !isOpen(s);
       const closedAt = isClosedRow ? closedAtOf(s) : null;
       const openedAt = Number(s.openedAt ?? 0);
       let txQuery = db.from('pos_transactions').select('data').eq('booking_generation', generation)
-        .eq('location', row.location).gte('timestamp', openedAt);
-      if (closedAt) txQuery = txQuery.lte('timestamp', closedAt + 60_000);
+        .eq('location', row.location).gte('timestamp', dayRange ? Math.max(openedAt, dayRange.start) : openedAt);
+      if (closedAt || dayRange) txQuery = txQuery.lte('timestamp', Math.min(closedAt ? closedAt + 60_000 : Infinity, dayRange ? dayRange.end : Infinity));
       const { data: txRows } = await txQuery.order('timestamp', { ascending: false }).limit(2000);
       const txs = (txRows ?? []).map(t => t.data as Record<string, unknown>)
         .filter(t => !t.cashSessionId || t.cashSessionId === row.id);
@@ -419,7 +454,7 @@ Deno.serve(async request => {
         opening_balance: Number(s.openingBalance ?? 0), logged_in: loggedIn,
         receipts: txs.length, total: round2(total), goods: round2(goods), pfand: round2(pfand),
         cash: round2(cash), card: round2(card), storno_gross: round2(stornoGross),
-        cash_balance: isClosedRow ? round2(Number(s.closingBalance ?? 0) - Number(s.closingWithdrawalAmount ?? 0)) : round2(Number(s.openingBalance ?? 0) + cash + entrySum + stornoCash),
+        cash_balance: isClosedRow ? round2(Number(s.closingBalance ?? 0) - Number(s.closingWithdrawalAmount ?? 0)) : dayRange ? null : round2(Number(s.openingBalance ?? 0) + cash + entrySum + stornoCash),
         last_receipt_at: txs[0] ? Number(txs[0].timestamp) : null,
         recent: txs.slice(0, 40).map(t => ({
           id: t.id, at: Number(t.timestamp), total: Number(t.total ?? 0), payment: t.paymentMethod, employee: t.employeeName ?? null,

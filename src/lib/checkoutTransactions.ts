@@ -187,6 +187,20 @@ export interface BuildOptions {
   makeId?: () => string;
 }
 
+/**
+ * Betreiber-Vorgabe 29.11.2026: Karte nur bei einem Bon über 0 €. Bei 0 € oder Minusbetrag
+ * (Rückgabe überwiegt) wird bar gebucht: bei 0 € zahlt der Kunde nichts, bei Minus wird bar
+ * zurückgegeben. Bar bleibt immer buchbar, auch bei 0 € und im Minus.
+ * Rückgabe: Hinweistext, wenn die Zahlart so nicht gebucht werden darf, sonst null.
+ * Wird von der Bezahl-Maske geprüft (dort bucht der Bediener); der Beleg-Aufbau bleibt unverändert.
+ */
+export function checkoutBlockReason(items: readonly CartItem[], location: Location, paymentMethod: PaymentMethod | null): string | null {
+  const { total, isPfandOnly } = checkoutTotals(items, location);
+  if (items.length === 0 || isPfandOnly) return null;
+  if (paymentMethod === 'card' && total <= 0.004) return 'Bei 0 € oder Minusbetrag ist keine Kartenzahlung möglich. Bitte BAR wählen.';
+  return null;
+}
+
 /** Builds the 1 or 2 immutable receipts for one checkout. */
 export function buildCheckoutTransactions(options: BuildOptions): Transaction[] {
   const { items, location, paymentMethod } = options;

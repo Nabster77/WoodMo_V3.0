@@ -32,6 +32,8 @@ import { pfandCloudMatches } from '@/lib/pfandValidation';
 import type { PfandSettings } from '@/types';
 import type { Location, StaffUser } from '@/types';
 import { POSScreen } from '@/components/POS/POSScreen';
+import { closeOtherWindows, listenForWindowClose } from '@/lib/windowSync';
+import { IdleTestPanel } from '@/components/IdleTestPanel';
 import { WoodmoHome } from '@/components/WoodmoHome';
 import { WoodmoBrand } from '@/components/WoodmoBrand';
 import { AdminScreen } from '@/components/Admin/AdminScreen';
@@ -60,8 +62,10 @@ import { RestoreProgressOverlay } from '@/components/RestoreProgressOverlay';
 import { runResetSafetyChecks, type ResetSafetyResult } from '@/lib/resetSafetyChecklist';
 import { installKeyboardOnTap } from '@/lib/keyboardOnTap';
 import { installStyledAlert } from '@/lib/styledAlert';
+import { MIDNIGHT_PENDING_KEY, UPDATE_QUIET_MS, idleReached, idleThresholdMs, isTestBuild, lastActivityAt, markActivity, noteActivityAt } from '@/lib/idleGuard';
+import { withUpdateTimeout, autoUpdateAllowed, dayChanged, DAY_KEY, MIDNIGHT_KEY, midnightActive } from '@/lib/updateGate';
 import { PhonePairDialog } from '@/components/POS/PhonePairDialog';
-import { callMobileAsTablet, revokePairingsOnClose } from '@/lib/mobileApi';
+import { callMobileAsTablet } from '@/lib/mobileApi';
 import { installFullscreenToggle } from '@/lib/fullscreenToggle';
 import { serveFileTransfers } from '@/lib/fileTransfer';
 import { DIAG_EVENT, diagnosticsTick, getDeviceId, getDiagMode, installDiagErrorCapture, type DiagCommand, type DiagContext, type DiagHandlers } from '@/lib/diagnostics';
@@ -124,6 +128,8 @@ export default function App({ adminStartup = false }: { adminStartup?: boolean }
   const [headerAction, setHeaderAction] = useState<HeaderAction>(null);
   const [cashierLoginRequest, setCashierLoginRequest] = useState(0);
   const [testMode] = useState<boolean>(isTestMode());
+  // 29.11.: Fenstertitel zeigt die installierte Version (nach einem Update sofort die neue).
+  useEffect(() => { document.title = `WOODMO Kassen-App Version ${APP_VERSION}`; }, []);
   const [modeConfirm, setModeConfirm] = useState<null | 'to-test' | 'to-active'>(null);
   const [resetArchive, setResetArchive] = useState<{
     pendingReceipts: number; pendingSessions: number; localSnapshots: number;
@@ -434,35 +440,29 @@ export default function App({ adminStartup = false }: { adminStartup?: boolean }
   useEffect(() => installKeyboardOnTap(), []);
   useEffect(() => { installStyledAlert(); }, []);
   // Lebenszeichen an gekoppelte Handys: ohne Meldung (Kassen-App geschlossen) endet deren Kopplung nach 30 Minuten.
-  const pairSessionId = store.activeSession && !store.activeSession.closed ? store.activeSession.id : null;
+  // 29.11.: Im Testmodus gehört die Handy-Kopplung zu 'TEST:<Sitzung>' (Handy bucht dann nie in die Cloud).
+  const pairSessionId = store.activeSession && !store.activeSession.closed ? (testMode ? 'TEST:' : '') + store.activeSession.id : null;
   useEffect(() => {
-    if (!pairSessionId || testMode) return;
+    if (!pairSessionId) return;
     const beat = () => {
       if (!navigator.onLine) return;
-      void callMobileAsTablet<{ active: number; total?: number }>('pair_heartbeat', { session_id: pairSessionId })
-        .then((result) => { setPhonePaired(result.active > 0); setPhoneLost(result.active === 0 && (result.total ?? 0) > 0); }).catch(() => undefined);
+      void callMobileAsTablet<{ active: number; total?: number; phone_active_at?: number | null }>('pair_heartbeat', { session_id: pairSessionId })
+        .then((result) => { if (result.phone_active_at) noteActivityAt(result.phone_active_at); setPhonePaired(result.active > 0); setPhoneLost(result.active === 0 && (result.total ?? 0) > 0); }).catch(() => undefined);
     };
-    // Kassen-App wurde neu geöffnet (vorher geschlossen): alte Handy-Kopplungen dieser Kasse enden, erst danach Lebenszeichen.
-    if (!pairStartupDone.current) {
-      pairStartupDone.current = true;
-      void callMobileAsTablet('pair_revoke', { session_id: pairSessionId }).then(() => { setPhonePaired(false); setPhoneLost(false); }).catch(() => undefined).finally(beat);
-    } else beat();
-    const timer = window.setInterval(beat, 30_000);
+    // 29.11.: Neuladen/Update der Kasse beendet Handy-Kopplungen NICHT mehr. Wird die Kassen-App wirklich geschlossen, bleibt das Lebenszeichen aus
+    // und der Server beendet die Kopplung nach höchstens 10 Minuten.
+    pairStartupDone.current = true;
+    beat();
+    const timer = window.setInterval(beat, 15_000);
     return () => window.clearInterval(timer);
   }, [pairSessionId, testMode]);
   // Kassen-App wird geschlossen (Tab/App weg): Kopplungen sofort beenden. Bildschirmsperre oder Hintergrund zählt nicht.
-  useEffect(() => {
-    if (!pairSessionId || testMode) return;
-    const onPageHide = (event: PageTransitionEvent) => { if (!event.persisted) revokePairingsOnClose(pairSessionId); };
-    window.addEventListener('pagehide', onPageHide);
-    return () => window.removeEventListener('pagehide', onPageHide);
-  }, [pairSessionId, testMode]);
   // Kassensitzung endet (Tagesabschluss, abgeschlossen): Kopplungen dieser Sitzung enden, Anzeige zurücksetzen.
   const previousPairSession = useRef<string | null>(null);
   useEffect(() => {
     const previous = previousPairSession.current;
     previousPairSession.current = pairSessionId;
-    if (previous && !pairSessionId && !testMode) {
+    if (previous && !pairSessionId) {
       setPhonePaired(false); setPhoneLost(false);
       void callMobileAsTablet('pair_revoke', { session_id: previous }).catch(() => undefined);
     }
@@ -524,22 +524,164 @@ export default function App({ adminStartup = false }: { adminStartup?: boolean }
     autoChecking.current = true;
     // Automatisch nur, wenn alle Kassen abgeschlossen sind; sonst wartet das Update auf „Jetzt installieren“.
     void checkRegistersClosedInCloud().then((status) => {
-      if (!status.ready || !status.allClosed) return;
+      // 29.11.: Start, sobald kein Mitarbeiter angemeldet ist UND der Tagesabschluss gemacht wurde (alle Kassen zu / keine offene Kasse
+      // auf diesem Gerät) ODER Mitternacht erreicht wurde (Kasse bleibt offen und wird nach dem Update fortgesetzt).
+      let passedAt: number | null = null;
+      try { passedAt = Number(localStorage.getItem(MIDNIGHT_KEY)) || null; } catch { /* ignore */ }
+      if (!autoUpdateAllowed({
+        registersChecked: status.ready, allClosed: status.allClosed,
+        openLocalSession: !!store.activeSession && !store.activeSession.closed,
+        midnightPassed: midnightActive(passedAt, Date.now()),
+      })) return;
       autoUpdate.current = true;
       void prepareUpdate();
     }).finally(() => { autoChecking.current = false; setReminderTick((n) => n + 1); });
   // eslint-disable-next-line react-hooks/exhaustive-deps -- startet nur bei passender Lage
   }, [autoInstallPending, candidate, updatePhase, updateSafeView, currentStaff, testMode]);
 
+  // 29.11.: Um 00:00 Uhr wird ein noch angemeldeter Mitarbeiter automatisch abgemeldet (nur der Login-Status; Kassensitzung,
+  // Buchungen und Kassenbestand bleiben, die Abmeldung wird in der Sitzung gespeichert und synchronisiert). Danach darf ein
+  // wartendes Update selbst starten. Läuft die App um Mitternacht nicht, wird der Tageswechsel beim nächsten Öffnen erkannt.
+  const midnightRef = useRef<() => void>(() => undefined);
+  const idleCheckBusy = useRef(false);
+  const idleSyncAt = useRef(0);
+  const idleBlockedSince = useRef(0);
+  const [idleBlocked, setIdleBlocked] = useState(0);
+  midnightRef.current = () => {
+    let stored: string | null = null;
+    try { stored = localStorage.getItem(DAY_KEY); } catch { /* ignore */ }
+    const { changed, today } = dayChanged(stored, Date.now());
+    if (stored !== today) {
+      try { localStorage.setItem(DAY_KEY, today); } catch { /* ignore */ }
+      if (changed) { try { localStorage.setItem(MIDNIGHT_PENDING_KEY, '1'); } catch { /* ignore */ } }
+    }
+    let pending = false;
+    try { pending = localStorage.getItem(MIDNIGHT_PENDING_KEY) === '1'; } catch { /* ignore */ }
+    if (!pending) return;
+    // 29.11.: Nur bei echter Inaktivität (2 Stunden ohne Bedienung; Heartbeat zählt nicht). Sonst später erneut prüfen.
+    if (!idleReached(lastActivityAt(), Date.now(), idleThresholdMs(APP_VERSION))) return;
+    // 29.11.: Erst alles Ausstehende übertragen (im Hintergrund, ohne Meldung); die Routine läuft danach von selbst weiter.
+    // Nichts wird gelöscht oder geleert, es gibt keinen Tagesabschluss. Nur bei lang anhaltendem Hindernis erscheint ein klarer Hinweis.
+    if (idleCheckBusy.current) return;
+    idleCheckBusy.current = true;
+    void readPendingOutbox().then((queued) => {
+      if (queued.length > 0) {
+        if (Date.now() - idleSyncAt.current > 60_000) { idleSyncAt.current = Date.now(); void Promise.resolve(syncNow()).catch(() => undefined); }
+        if (!idleBlockedSince.current) idleBlockedSince.current = Date.now();
+        if (Date.now() - idleBlockedSince.current > 5 * 60_000) setIdleBlocked(queued.length);
+        return;
+      }
+      idleBlockedSince.current = 0; setIdleBlocked(0);
+      runIdleRoutine();
+    }).catch(() => undefined).finally(() => { idleCheckBusy.current = false; });
+  };
+  const runIdleRoutine = () => {
+    try { localStorage.removeItem(MIDNIGHT_PENDING_KEY); localStorage.setItem(MIDNIGHT_KEY, String(Date.now())); } catch { /* ignore */ }
+    if (pairSessionId) void callMobileAsTablet('pair_revoke', { session_id: pairSessionId }).catch(() => undefined);
+    if (currentStaff) {
+      recordStaff('logout', currentStaff);
+      setCurrentStaff(null);
+      setManagementAdministrator(null);
+      setAdminUnlocked(false);
+      setMenuOpen(false);
+      setHomeVisible(true);
+      resetJournalSelection();
+      void syncNow();
+    }
+    void checkForUpdate(true).then(() => setReminderTick((n) => n + 1)).catch(() => undefined);
+  };
+  // Echte Bedienung merken (Testschalter selbst zählt nicht).
+  useEffect(() => {
+    const onUse = (event: Event) => {
+      if ((event.target as Element | null)?.closest?.('[data-no-activity]')) return;
+      markActivity();
+    };
+    const events = ['pointerdown', 'keydown', 'touchstart', 'wheel'] as const;
+    events.forEach((name) => window.addEventListener(name, onUse, { passive: true, capture: true }));
+    return () => events.forEach((name) => window.removeEventListener(name, onUse, { capture: true }));
+  }, []);
+  // Ein anderes Fenster aktualisiert gerade: dieses Fenster (ohne angemeldeten Mitarbeiter) beendet sich.
+  const staffRef = useRef(currentStaff);
+  staffRef.current = currentStaff;
+  const [closingForUpdate, setClosingForUpdate] = useState(false);
+  const closingRef = useRef(false);
+  const updateRunningRef = useRef(false);
+  updateRunningRef.current = updateBusy.current || (updatePhase !== null && updatePhase !== 'offer');
+  // 29.11.: Wartet ein Update, meldet die App einen ruhenden Mitarbeiter (kein Antippen/Tippen/Handy-Bedienung seit 1 Minute) selbst ab.
+  // Kassensitzung, Buchungen, Bestand und Warteschlange bleiben unberührt; ein nicht gebuchter Warenkorb entfällt.
+  const logoutForUpdate = () => {
+    const staff = staffRef.current;
+    if (!staff) return;
+    recordStaff('logout', staff);
+    setCurrentStaff(null);
+    setManagementAdministrator(null);
+    setAdminUnlocked(false);
+    setMenuOpen(false);
+    setHomeVisible(true);
+    resetJournalSelection();
+  };
+  const logoutForUpdateRef = useRef(logoutForUpdate);
+  logoutForUpdateRef.current = logoutForUpdate;
+  useEffect(() => {
+    if (!currentStaff || testMode || !supabase) return;
+    let working = false;
+    const tick = () => {
+      if (working || updateBusy.current || closingRef.current || updatePhase !== null) return;
+      if (!idleReached(lastActivityAt(), Date.now(), UPDATE_QUIET_MS)) return;
+      working = true;
+      void checkForUpdate(false).then((update) => {
+        if (!update || !staffRef.current) return;
+        logoutForUpdateRef.current();
+        setAutoInstallPending(true); // danach der normale Ablauf: automatisch, wenn erlaubt, sonst Update-Fenster am Startbildschirm
+      }).catch(() => undefined).finally(() => { working = false; });
+    };
+    const timer = window.setInterval(tick, 20_000);
+    return () => window.clearInterval(timer);
+  }, [currentStaff, testMode, updatePhase, checkForUpdate]);
+  useEffect(() => listenForWindowClose((from, me) => {
+    // Mitarbeiter hier nur dann „beschäftigt“, wenn zuletzt bedient wurde; ein ruhender wird beim Schließen abgemeldet.
+    const quiet = idleReached(lastActivityAt(), Date.now(), UPDATE_QUIET_MS);
+    return (!!staffRef.current && !quiet) || (updateRunningRef.current && me < from);
+  }, () => {
+    if (staffRef.current) logoutForUpdateRef.current();
+    closingRef.current = true; // dieses Fenster startet/aktiviert kein eigenes Update mehr
+    setClosingForUpdate(true);
+    try { window.close(); } catch { /* Overlay bleibt */ }
+  }), []);
+  // Update-Erfolgsmeldung beim ersten Start nach einem Versionswechsel.
+  const [updatedTo, setUpdatedTo] = useState<string | null>(null);
+  useEffect(() => {
+    try {
+      const seen = localStorage.getItem('woodmo_seen_version_v1');
+      if (seen && seen !== APP_VERSION) setUpdatedTo(APP_VERSION);
+      localStorage.setItem('woodmo_seen_version_v1', APP_VERSION);
+    } catch { /* ignore */ }
+  }, []);
+  useEffect(() => {
+    midnightRef.current();
+    const timer = window.setInterval(() => midnightRef.current(), 10_000);
+    const onVisible = () => { if (document.visibilityState === 'visible') midnightRef.current(); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => { window.clearInterval(timer); document.removeEventListener('visibilitychange', onVisible); };
+  }, []);
+
   // Sicherheitsprüfung 23.11.: Update nur, wenn in der Cloud ALLE Kassen endgültig
   // abgeschlossen sind. Ohne Cloud-Antwort gilt das Update als nicht freigegeben.
   const [registerStatus, setRegisterStatus] = useState<RegisterStatus | null>(null);
   useEffect(() => {
-    if (updatePhase !== 'offer' || testMode) return;
+    if (updatePhase !== 'offer') return;
+    // 29.11.: Im Testmodus gibt es keine Cloud-Prüfung: klare Meldung statt endlosem „Wird geprüft …“.
+    if (testMode) {
+      setRegisterStatus({ ready: false, allClosed: false, lines: ['Testmodus aktiv: Das Update wird im aktiven Modus installiert. Bitte zuerst den Testmodus beenden.'] });
+      return;
+    }
     let active = true;
     setRegisterStatus(null);
-    void checkRegistersClosedInCloud().then((status) => { if (active) setRegisterStatus(status); });
-    return () => { active = false; };
+    const check = () => void checkRegistersClosedInCloud().then((status) => { if (active) setRegisterStatus(status); });
+    check();
+    // Nicht prüfbar (offline, Cloud antwortet nicht): selbst weiter versuchen, bis es klappt.
+    const retry = window.setInterval(() => { if (active && navigator.onLine) check(); }, 15_000);
+    return () => { active = false; window.clearInterval(retry); };
   }, [updatePhase, testMode]);
   async function requireRegistersClosed() {
     const status = await checkRegistersClosedInCloud();
@@ -548,15 +690,19 @@ export default function App({ adminStartup = false }: { adminStartup?: boolean }
   }
 
   async function prepareUpdate() {
-    if (!candidate || updateBusy.current || !updateSafeView || currentStaff) return;
+    if (!candidate || updateBusy.current || !updateSafeView || currentStaff || closingRef.current) return;
     updateBusy.current = true;
     setUpdateError(null);
     setUpdatePhase('preparing');
     try {
       if (!supabase || testMode) throw new Error('Der Cloud-Abgleich für das Update benötigt den aktiven Modus.');
-      await requireRegistersClosed();
-      await checkStartupData();
-      await preparePublishedUpdate(candidate);
+      await withUpdateTimeout((async () => {
+        // 29.11.: Andere WOODMO-Fenster dieses Geräts beenden (nur wenn niemand dort angemeldet ist), damit die neue Version aktiv werden kann.
+        if ((await closeOtherWindows()).busy) throw new Error('In einem anderen WOODMO-Fenster auf diesem Gerät ist dort wird gerade bedient oder ein Update läuft dort bereits. Das Update wartet, bis dort eine Minute Ruhe ist.');
+        await requireRegistersClosed();
+        await checkStartupData();
+        await preparePublishedUpdate(candidate);
+      })(), 120_000, 'Die Update-Vorbereitung');
       setUpdatePhase('prepared');
     } catch (error) {
       setUpdateError(readableSyncError(error));
@@ -596,15 +742,17 @@ export default function App({ adminStartup = false }: { adminStartup?: boolean }
     setSyncPercent(0);
     setUpdatePhase('syncing');
     try {
-      if (!(await isReachable())) throw new Error(STARTUP_OFFLINE_MESSAGE);
-      setSyncPercent(20);
-      const result = await syncNow(true);
-      if (!result.ok) throw new Error(result.error || 'Der Cloud-Abgleich konnte nicht abgeschlossen werden.');
-      setSyncPercent(80);
-      await staff.sync();
-      await checkStartupData();
-      if ((await readPendingOutbox()).length) throw new Error('Es sind noch lokale Übertragungen offen. Bitte erneut synchronisieren.');
-      syncedCashDigest.current = await startupCashDigest();
+      await withUpdateTimeout((async () => {
+        if (!(await isReachable())) throw new Error(STARTUP_OFFLINE_MESSAGE);
+        setSyncPercent(20);
+        const result = await syncNow(true);
+        if (!result.ok) throw new Error(result.error || 'Der Cloud-Abgleich konnte nicht abgeschlossen werden.');
+        setSyncPercent(80);
+        await staff.sync();
+        await checkStartupData();
+        if ((await readPendingOutbox()).length) throw new Error('Es sind noch lokale Übertragungen offen. Bitte erneut synchronisieren.');
+        syncedCashDigest.current = await startupCashDigest();
+      })(), 150_000, 'Der Cloud-Abgleich', async () => (await readPendingOutbox()).length);
       setSyncPercent(100);
       setUpdatePhase('synced');
     } catch (error) {
@@ -616,17 +764,19 @@ export default function App({ adminStartup = false }: { adminStartup?: boolean }
   }
 
   async function finishUpdate() {
-    if (!candidate || updateBusy.current || !updateSafeView || currentStaff) return;
+    if (!candidate || updateBusy.current || !updateSafeView || currentStaff || closingRef.current) return;
     updateBusy.current = true;
     setUpdateError(null);
     setUpdatePhase('activating');
     try {
-      await requireRegistersClosed();
-      if ((await readPendingOutbox()).length || await startupCashDigest() !== syncedCashDigest.current) {
-        syncedCashDigest.current = null;
-        throw new Error('Der Kassenstand hat sich seit dem Abgleich geändert. Bitte erneut synchronisieren.');
-      }
-      await activatePublishedUpdate(candidate);
+      await withUpdateTimeout((async () => {
+        await requireRegistersClosed();
+        if ((await readPendingOutbox()).length || await startupCashDigest() !== syncedCashDigest.current) {
+          syncedCashDigest.current = null;
+          throw new Error('Der Kassenstand hat sich seit dem Abgleich geändert. Bitte erneut synchronisieren.');
+        }
+        await activatePublishedUpdate(candidate);
+      })(), 180_000, 'Die Aktivierung');
       setInitialSetupPending(false);
       setUpdatePhase('reload');
       window.location.reload();
@@ -1125,6 +1275,9 @@ export default function App({ adminStartup = false }: { adminStartup?: boolean }
     // well. The next person must authenticate with their own credentials.
     setManagementAdministrator(null);
     setAdminUnlocked(false); resetJournalSelection();
+    // 29.11.: Nach dem Abmelden direkt zur Startseite (kein Hinweis „Bitte zuerst anmelden“); weiter mit „Kasse fortsetzen“.
+    setMenuOpen(false);
+    setHomeVisible(true);
   }
 
   // Keep the current action visible in the heading even when it opens a
@@ -1142,10 +1295,13 @@ export default function App({ adminStartup = false }: { adminStartup?: boolean }
         <>
           <header className="relative z-20 flex min-h-14 shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-white/10 bg-[#0b0f19] px-2 py-1.5 text-white shadow-sm sm:px-3">
             <WoodmoBrand status={!online || catalog.syncStatus === 'error' ? 'error' : !testMode && catalog.syncStatus !== 'saved' ? 'pending' : 'ok'} />
-            <h1 className={`ml-1.5 min-w-0 shrink-0 truncate pb-0.5 text-2xl font-extrabold leading-[1.25] sm:ml-2.5 sm:text-[1.7rem] ${!online ? 'woodmo-heading-offline text-red-400' : 'text-white'}`}
+            <div className="ml-1.5 flex min-w-0 shrink-0 flex-col sm:ml-2.5">
+            <h1 className={`min-w-0 shrink-0 truncate pb-0.5 text-2xl font-extrabold leading-[1.25] sm:text-[1.7rem] ${!online ? 'woodmo-heading-offline text-red-400' : 'text-white'}`}
               aria-live="polite" title={tab === 'admin' && adminUnlocked ? `Verwaltung · ${activeAdminSectionTitle}` : undefined}>
               {tab === 'pos' ? 'Kasse' : tab === 'admin' ? 'Verwaltung' : 'Journal'}
             </h1>
+            <span className="-mt-1 truncate text-[11px] font-semibold leading-none text-white/60" data-testid="app-version">V{APP_VERSION}</span>
+            </div>
             <button type="button" aria-label="Zur Startseite" title="Zur Startseite" onClick={goHome}
               className="flex h-10 shrink-0 items-center justify-center gap-1 rounded-xl border border-white/50 bg-transparent px-2.5 text-white transition hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white">
               <Home className="h-5 w-5" />
@@ -1201,7 +1357,6 @@ export default function App({ adminStartup = false }: { adminStartup?: boolean }
                   title={`Angemeldeter Mitarbeiter: ${currentStaff.name}`}
                 >
                   <UserRound className="h-4 w-4 shrink-0 text-sky-300" aria-hidden="true" />
-                  <span className="hidden min-[1200px]:inline text-sky-300">Mitarbeiter:</span>
                   <span className="min-w-0 truncate">{currentStaff.name}</span>
                 </span>
               )}
@@ -1214,8 +1369,7 @@ export default function App({ adminStartup = false }: { adminStartup?: boolean }
               <span role="status" title={!online ? 'Cloud nicht erreichbar' : catalog.syncStatus === 'error' ? 'Artikel-Abgleich fehlgeschlagen' : 'Cloud verbunden'}
                 className={`flex h-10 items-center gap-1 rounded-xl border px-2 text-xs font-bold ${!online || catalog.syncStatus === 'error' ? 'border-red-500/80 bg-red-950/35 text-red-300' : 'border-emerald-500/60 bg-emerald-950/20 text-emerald-300'}`}>
                 <Cloud className="h-4 w-4" />
-                <span className="hidden min-[1100px]:inline">{!online ? 'Offline' : 'Cloud'}</span>
-                <span className="text-[10px]">{testMode ? 'TEST' : 'AKTIV'}</span>
+                <span className="text-xs">{!online ? 'offline' : catalog.syncStatus === 'error' ? 'Fehler' : testMode ? 'Test' : 'online'}</span>
               </span>
 
               <button type="button" aria-label="Darstellung wechseln" title="Hell/Dunkel" onClick={toggle}
@@ -1289,7 +1443,7 @@ export default function App({ adminStartup = false }: { adminStartup?: boolean }
                       <button type="button" onClick={() => chooseCashAction('correction')} className="gx-btn flex min-h-20 min-w-0 flex-col items-center justify-center gap-2 rounded-2xl p-2 text-center text-sm font-bold">
                         <Settings className="h-5 w-5" /> Bestandskorrektur
                       </button>
-                      {!testMode && (
+                      {(
                         <button type="button" onClick={() => { setMenuOpen(false); setShowPhonePair(true); }} className="gx-btn flex min-h-20 min-w-0 flex-col items-center justify-center gap-2 rounded-2xl p-2 text-center text-sm font-bold">
                           <Smartphone className="h-5 w-5" /> Handykopplung{phonePaired ? ' ●' : ''}
                         </button>
@@ -1309,7 +1463,7 @@ export default function App({ adminStartup = false }: { adminStartup?: boolean }
       )}
 
       {showPhonePair && store.activeSession && currentStaff && (
-        <PhonePairDialog session={store.activeSession} staff={currentStaff}
+        <PhonePairDialog session={store.activeSession} staff={currentStaff} testMode={testMode}
           pfandAmount={store.pfandSettings[store.activeSession.location]}
           onClose={() => setShowPhonePair(false)} onPairedChange={(paired) => { setPhonePaired(paired); if (paired) setPhoneLost(false); }} onPaired={handlePhonePaired} />
       )}
@@ -1510,6 +1664,7 @@ export default function App({ adminStartup = false }: { adminStartup?: boolean }
             lastStaffId={lastStaffId}
             onDiscardEmptySession={discardUnusedSession}
             onHome={goHome}
+            onAfterClose={goHome}
             openingBalanceSuggestions={openingBalanceSuggestions}
             openingBalanceDates={openingBalanceDates}
             openSessionsByLocation={openSessionsByLocation}
@@ -1866,6 +2021,27 @@ export default function App({ adminStartup = false }: { adminStartup?: boolean }
           if (updatePhase === 'folder') setUpdatePhase('prepared');
         }} />}
       <InstallPrompt />
+      {idleBlocked > 0 && (
+        <div role="alert" data-no-activity className="fixed bottom-2 left-1/2 z-[60] max-w-md -translate-x-1/2 rounded-xl border border-red-500/70 bg-red-950/95 px-4 py-2 text-center text-sm font-bold text-red-100 shadow-xl">
+          {idleBlocked} Buchung(en) noch nicht übertragen – Abmeldung und Update warten. Bitte Verbindung prüfen; nichts geht verloren.
+        </div>
+      )}
+      {isTestBuild(APP_VERSION) && <IdleTestPanel onSimulate={() => midnightRef.current()} />}
+      {closingForUpdate && (
+        <div role="alert" className="fixed inset-0 z-[80] flex items-center justify-center bg-gray-950 p-6 text-center text-white">
+          <div><p className="text-xl font-extrabold">Update läuft in einem anderen WOODMO-Fenster.</p>
+            <p className="mt-2 text-sm text-gray-300">Dieses Fenster kann geschlossen werden. Alle Buchungen bleiben erhalten.</p></div>
+        </div>
+      )}
+      {updatedTo && (
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-[70] flex items-center justify-center bg-black/60 p-4">
+          <div className="w-full max-w-sm rounded-2xl bg-white p-5 text-center shadow-2xl dark:bg-gray-800">
+            <p className="text-lg font-extrabold text-gray-900 dark:text-gray-100">Update erfolgreich durchgeführt.</p>
+            <p className="mt-1 text-sm text-gray-600 dark:text-gray-300">Die App läuft jetzt mit Version {updatedTo}.</p>
+            <button type="button" autoFocus onClick={() => setUpdatedTo(null)} className="mt-4 w-full rounded-xl bg-green-600 px-4 py-3 font-bold text-white">OK</button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

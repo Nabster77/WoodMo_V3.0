@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, Loader2, LogOut, MapPin, Minus, Plus, Recycle, RefreshCw, RotateCcw, ShieldCheck, WifiOff } from 'lucide-react';
-import { callMobile, MobileApiError, newMobileReceiptId, unpairPhoneOnClose } from '@/lib/mobileApi';
+import { callMobile, MobileApiError, newMobileReceiptId } from '@/lib/mobileApi';
 import { formatCurrency } from '@/lib/format';
 import { APP_VERSION } from '@/lib/appVersion';
+import { listenForWindowClose } from '@/lib/windowSync';
 import { installFullscreenToggle } from '@/lib/fullscreenToggle';
 import { SwipeConfirm } from './SwipeConfirm';
 import { HandyKasse } from './HandyKasse';
@@ -19,11 +20,19 @@ const ADMIN_KEY = 'woodmo_mobile_admin';
 const VIEW_KEY = 'woodmo_mobile_view';
 type PhoneView = 'retoure' | 'kasse';
 
+/** 29.11.: Die Handy-Kopplung bleibt auch nach Sperrbildschirm, App-Wechsel oder neu gestartetem Browser erhalten (zusätzlich in localStorage). Admin-Zugang bleibt nur im Tab. */
+const durable = (key: string) => key === PFAND_KEY || key === VIEW_KEY;
 function loadSession<T>(key: string): T | null {
-  try { const raw = sessionStorage.getItem(key); return raw ? JSON.parse(raw) as T : null; } catch { return null; }
+  try {
+    const raw = sessionStorage.getItem(key) ?? (durable(key) ? localStorage.getItem(key) : null);
+    return raw ? JSON.parse(raw) as T : null;
+  } catch { return null; }
 }
 function saveSession(key: string, value: unknown) {
-  try { if (value === null) sessionStorage.removeItem(key); else sessionStorage.setItem(key, JSON.stringify(value)); } catch { /* privater Modus */ }
+  try {
+    if (value === null) { sessionStorage.removeItem(key); if (durable(key)) localStorage.removeItem(key); }
+    else { const text = JSON.stringify(value); sessionStorage.setItem(key, text); if (durable(key)) localStorage.setItem(key, text); }
+  } catch { /* privater Modus */ }
 }
 const time = (ms: number) => new Date(ms).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
@@ -79,6 +88,18 @@ export function MobileApp() {
   useEffect(() => { document.documentElement.classList.add('dark'); document.title = mode === 'admin' ? 'WOODMO Übersicht' : 'WOODMO Handy'; }, [mode]);
   // 28.11.: Doppeltipp auf eine freie Fläche schaltet den Vollbildmodus um (auch im normalen Browser-Tab, wo der Browser es erlaubt).
   useEffect(() => installFullscreenToggle({ anywhere: true }), []);
+  // 29.11.: Die Kassen-App aktualisiert sich: dieses Handy-/Übersichts-Fenster beendet sich (oder zeigt eine neutrale Seite).
+  const [closedForUpdate, setClosedForUpdate] = useState(false);
+  useEffect(() => listenForWindowClose(() => false, () => { setClosedForUpdate(true); try { window.close(); } catch { /* Seite bleibt */ } }), []);
+  if (closedForUpdate) {
+    return (
+      <div className="gx-panel mx-auto mt-10 max-w-sm rounded-3xl p-6 text-center">
+        <p className="text-xl font-extrabold">Update läuft</p>
+        <p className="gx-muted mt-2 text-sm">Die Kassen-App wird aktualisiert. Dieses Fenster kann geschlossen werden. Eine Handy-Kopplung bleibt bestehen.</p>
+        <button type="button" onClick={() => setClosedForUpdate(false)} className="gx-btn mt-4 min-h-12 w-full rounded-xl font-bold">Fenster weiter verwenden</button>
+      </div>
+    );
+  }
   return (
     <div className="gx-bg min-h-dvh px-3 py-4 text-[15px]" style={{ touchAction: 'manipulation' }}>
       <div className="mx-auto w-full max-w-sm">
@@ -113,7 +134,7 @@ function ErrorLine({ text }: { text: string | null }) {
 }
 
 // ---------------- Pfand-Retoure ----------------
-interface PfandPairing { token: string; location: string; staff_name: string; pfand_amount: number; session_id: string }
+interface PfandPairing { token: string; location: string; staff_name: string; pfand_amount: number; session_id: string; test?: boolean }
 interface Booked { id: string; count: number; total: number; at: number; state: 'ok' | 'pending' | 'queued' | 'error' }
 
 function PfandMobile({ initialCode }: { initialCode: string }) {
@@ -204,16 +225,19 @@ function PfandBooking({ pairing, onEnd }: { pairing: PfandPairing; onEnd: () => 
     window.addEventListener('online', on); window.addEventListener('offline', off);
     return () => { window.removeEventListener('online', on); window.removeEventListener('offline', off); };
   }, []);
-  // Browser/Tab wird wirklich geschlossen (nicht nur Bildschirmsperre): Kopplung beenden, Handy muss neu koppeln.
-  useEffect(() => {
-    const onHide = (event: PageTransitionEvent) => { if (!event.persisted) { unpairPhoneOnClose(pairing.token); saveSession(PFAND_KEY, null); } };
-    window.addEventListener('pagehide', onHide);
-    return () => window.removeEventListener('pagehide', onHide);
-  }, [pairing.token]);
+  // 29.11.: Kein Beenden beim Schließen/Sperren/App-Wechsel: die Kopplung endet nur durch „Kopplung aufheben“, Kassenschluss, Ablauf oder Verlust der Sitzung.
   // Kopplung regelmäßig prüfen: endet sie (Tagesabschluss, „Kopplung beenden“), wird nicht mehr gebucht.
+  // 29.11.: Bedienung am Handy merken und mit dem Statuskontakt melden (zählt am Tablet als Aktivität).
+  const lastTouch = useRef(0);
+  useEffect(() => {
+    const touch = () => { lastTouch.current = Date.now(); };
+    const names = ['pointerdown', 'touchstart', 'keydown'] as const;
+    names.forEach((n) => window.addEventListener(n, touch, { passive: true, capture: true }));
+    return () => names.forEach((n) => window.removeEventListener(n, touch, { capture: true }));
+  }, []);
   useEffect(() => {
     const check = async () => {
-      try { await callMobile('pfand_status', { token: pairing.token }); setOnline(true); }
+      try { await callMobile('pfand_status', { token: pairing.token, active_ago_ms: lastTouch.current ? Date.now() - lastTouch.current : null }); setOnline(true); }
       catch (cause) {
         if (cause instanceof MobileApiError && cause.status === 410) setEnded(cause.message);
         else if (cause instanceof MobileApiError && cause.status === 0) setOnline(false);
@@ -319,6 +343,7 @@ function PfandBooking({ pairing, onEnd }: { pairing: PfandPairing; onEnd: () => 
           <p className="gx-heading text-xs font-bold uppercase tracking-[.14em]">WOODMO</p>
           <h1 className="gx-text truncate text-xl font-extrabold">{view === 'kasse' ? 'Handykasse' : 'Pfand-Retoure'}</h1>
           <p className="gx-muted truncate text-xs font-semibold">{pairing.location} · {pairing.staff_name} · Handy gekoppelt</p>
+          {pairing.test && <p className="mt-0.5 inline-block rounded-md border border-amber-400 px-2 py-0.5 text-xs font-extrabold text-amber-400">TESTMODUS · nichts wird gespeichert</p>}
         </div>
         {!ended && <button type="button" onClick={() => setMinimized(true)} aria-label="Minimieren (Kopplung bleibt)"
           className="gx-btn flex min-h-12 items-center justify-center gap-1 rounded-xl px-3 text-sm font-bold"><ChevronDown className="h-5 w-5" /> Minimieren</button>}
@@ -401,7 +426,7 @@ interface AdminLogin { token: string; name: string }
 interface Receipt { id: string; at: number; total: number; payment: string; employee: string | null; storno: boolean; items: string[] }
 interface OpenSession {
   session_id: string; location: string; opened_at: number; opened_by: string | null; opening_balance: number; logged_in: string[];
-  receipts: number; total: number; goods: number; pfand: number; cash: number; card: number; storno_gross: number; cash_balance: number;
+  receipts: number; total: number; goods: number; pfand: number; cash: number; card: number; storno_gross: number; cash_balance: number | null;
   last_receipt_at: number | null; recent: Receipt[];
   status?: 'open' | 'closed'; closed_at?: number | null; closing_balance?: number | null;
 }
@@ -410,11 +435,28 @@ const STALE_MS = 45_000;
 
 function AdminMobile() {
   const [login, setLogin] = useState<AdminLogin | null>(() => loadSession<AdminLogin>(ADMIN_KEY));
+  const [ended, setEnded] = useState(false);
   const logout = () => {
     if (login) void callMobile('admin_logout', { token: login.token }).catch(() => undefined);
     saveSession(ADMIN_KEY, null); setLogin(null);
   };
-  return login ? <AdminOverview login={login} onLogout={logout} /> : <AdminLoginForm onLogin={(l) => { saveSession(ADMIN_KEY, l); setLogin(l); }} />;
+  // 29.11.: „Beenden“ meldet die Administrator-Sitzung am Server ab, leert die Anmeldung hier und versucht das Fenster zu schließen.
+  // Erlaubt der Browser das nicht, bleibt eine neutrale Abschlussseite. Hauptkasse und Buchungen werden nie berührt (nur lesende Ansicht).
+  const end = () => {
+    logout();
+    setEnded(true);
+    try { window.close(); } catch { /* Browser erlaubt es nicht: Abschlussseite bleibt */ }
+  };
+  if (ended) {
+    return (
+      <div className="gx-panel mx-auto mt-10 max-w-sm rounded-3xl p-6 text-center" data-testid="mobile-ended">
+        <p className="text-xl font-extrabold">Sitzung beendet</p>
+        <p className="gx-muted mt-2 text-sm">Die Übersicht ist geschlossen. Sie können dieses Fenster jetzt schließen.</p>
+        <button type="button" onClick={() => setEnded(false)} className="gx-btn mt-4 min-h-11 rounded-xl px-4 text-sm font-bold">Erneut anmelden</button>
+      </div>
+    );
+  }
+  return login ? <AdminOverview login={login} onLogout={logout} onEnd={end} /> : <AdminLoginForm onLogin={(l) => { saveSession(ADMIN_KEY, l); setLogin(l); }} />;
 }
 
 function AdminLoginForm({ onLogin }: { onLogin: (l: AdminLogin) => void }) {
@@ -468,24 +510,27 @@ function AdminLoginForm({ onLogin }: { onLogin: (l: AdminLogin) => void }) {
   );
 }
 
-function AdminOverview({ login, onLogout }: { login: AdminLogin; onLogout: () => void }) {
+function AdminOverview({ login, onLogout, onEnd }: { login: AdminLogin; onLogout: () => void; onEnd: () => void }) {
   const [sessions, setSessions] = useState<OpenSession[] | null>(null);
   const [fetchedAt, setFetchedAt] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [now, setNow] = useState(Date.now());
   const [selected, setSelected] = useState<string | null>(null);
+  // 29.11.: Kalender – Standard ist immer der aktuelle Stand (null); ein anderer Tag zeigt die Kassen dieses Tages.
+  const [day, setDay] = useState<string | null>(null);
+  const todayIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
   const load = useCallback(async () => {
     setBusy(true);
     try {
-      const result = await callMobile<{ sessions: OpenSession[] }>('admin_overview', { token: login.token });
+      const result = await callMobile<{ sessions: OpenSession[] }>('admin_overview', day ? { token: login.token, date: day } : { token: login.token });
       setSessions(result.sessions); setFetchedAt(Date.now()); setError(null);
     } catch (cause) {
       if (cause instanceof MobileApiError && cause.status === 401) { onLogout(); return; }
       setError(cause instanceof Error ? cause.message : String(cause));
     } finally { setBusy(false); }
-  }, [login.token, onLogout]);
+  }, [login.token, onLogout, day]);
 
   useEffect(() => {
     void load();
@@ -501,11 +546,19 @@ function AdminOverview({ login, onLogout }: { login: AdminLogin; onLogout: () =>
 
   return (
     <>
-      <Header title={current ? current.location : 'Offene Kassen'} sub={`${login.name} · nur lesen`} onLogout={onLogout} />
+      <Header title={current ? current.location : 'Offene Kassen'} sub={`${login.name} · nur lesen`} onLogout={onEnd} />
       <div className={`mb-3 flex items-center gap-2 rounded-xl px-3 py-2 text-sm font-bold ${stale ? 'border border-[color:var(--gx-warn)] text-[color:var(--gx-warn)]' : 'gx-muted'}`}>
         {stale ? <WifiOff className="h-4 w-4" /> : <RefreshCw className={`h-4 w-4 ${busy ? 'animate-spin' : ''}`} />}
         {fetchedAt ? `Stand ${time(fetchedAt)}${stale ? ' – VERALTET, keine aktuelle Verbindung' : ''}` : 'Lädt …'}
         <button type="button" onClick={() => void load()} className="gx-btn ml-auto rounded-lg px-2 py-1 text-xs">Aktualisieren</button>
+      </div>
+      <div className="mb-3 flex items-center gap-2 text-sm font-bold">
+        <label className="flex items-center gap-2 gx-muted">Tag
+          <input type="date" value={day ?? todayIso()} max={todayIso()} aria-label="Tag auswählen"
+            onChange={(e) => { const v = e.target.value; setSelected(null); setSessions(null); setDay(!v || v === todayIso() ? null : v); }}
+            className="rounded-lg border border-[color:var(--gx-edge)] bg-[color:var(--gx-field)] px-2 py-1 text-sm text-[color:var(--gx-text)]" />
+        </label>
+        {day && <button type="button" onClick={() => { setSelected(null); setSessions(null); setDay(null); }} className="gx-btn rounded-lg px-2 py-1 text-xs">Heute (aktuell)</button>}
       </div>
       <ErrorLine text={error} />
       <div className={stale && sessions ? 'opacity-60' : ''}>
@@ -519,7 +572,7 @@ function AdminOverview({ login, onLogout }: { login: AdminLogin; onLogout: () =>
             {s.status === 'closed' && s.closed_at ? <p className="mt-1 text-sm font-extrabold text-[color:var(--gx-warn)]">Kassenvorgang geschlossen am {new Date(s.closed_at).toLocaleString('de-DE', { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</p> : null}
             <p className="gx-muted mt-1 text-xs font-semibold">{s.status === 'closed' ? 'geöffnet' : 'seit'} {new Date(s.opened_at).toLocaleString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })} · {s.receipts} Bons</p>
             <p className="mt-2 text-3xl font-black">{formatCurrency(s.total)}</p>
-            {s.status === 'closed' && <p className="text-sm font-bold">Kassenbestand: {formatCurrency(s.cash_balance)}</p>}
+            {s.status === 'closed' && <p className="text-sm font-bold">Kassenbestand: {formatCurrency(s.cash_balance ?? 0)}</p>}
             <p className="gx-muted text-xs">Letzter Bon: {s.last_receipt_at ? time(s.last_receipt_at) : '–'}</p>
           </button>
         ))}
@@ -533,6 +586,17 @@ function AdminOverview({ login, onLogout }: { login: AdminLogin; onLogout: () =>
 function SessionDetail({ s, onBack }: { s: OpenSession; onBack: () => void }) {
   const row = (label: string, value: string, strong = false) => (
     <div className="flex items-baseline justify-between py-1"><span className="gx-muted text-sm">{label}</span><span className={strong ? 'text-lg font-black' : 'font-bold'}>{value}</span></div>
+  );
+  const renderSale = (r: OpenSession['recent'][number]) => (
+    <li key={r.id} className={`gx-panel rounded-2xl p-3 ${r.storno ? 'opacity-60' : ''}`}>
+      <div className="flex items-center gap-2 text-sm">
+        <span className="font-mono font-bold">{time(r.at)}</span>
+        <span className="rounded-full border px-2 text-xs font-bold">{r.payment === 'card' ? 'Karte' : 'Bar'}</span>
+        {r.storno && <span className="text-xs font-bold text-[color:var(--gx-err)]">STORNIERT</span>}
+        <span className="ml-auto font-black">{formatCurrency(r.total)}</span>
+      </div>
+      <p className="gx-muted mt-1 text-xs">{r.items.join(' · ')}{r.employee ? ` — ${r.employee}` : ''}</p>
+    </li>
   );
   return (
     <>
@@ -551,23 +615,19 @@ function SessionDetail({ s, onBack }: { s: OpenSession; onBack: () => void }) {
         {s.storno_gross !== 0 && row('Stornos', formatCurrency(s.storno_gross))}
         <div className="my-2 border-t gx-rule" />
         {row('Anfangsbestand', formatCurrency(s.opening_balance))}
-        {row(s.status === 'closed' ? 'Kassenbestand (nach Abschluss)' : 'Bargeld (rechnerisch)', formatCurrency(s.cash_balance), true)}
+        {s.cash_balance !== null && row(s.status === 'closed' ? 'Kassenbestand (nach Abschluss)' : 'Bargeld (rechnerisch)', formatCurrency(s.cash_balance), true)}
         {row('Bons', String(s.receipts))}
       </div>
       <p className="gx-heading mb-2 text-xs font-bold uppercase tracking-[.12em]">Letzte Verkäufe</p>
       <ul className="space-y-2">
-        {s.recent.map((r) => (
-          <li key={r.id} className={`gx-panel rounded-2xl p-3 ${r.storno ? 'opacity-60' : ''}`}>
-            <div className="flex items-center gap-2 text-sm">
-              <span className="font-mono font-bold">{time(r.at)}</span>
-              <span className="rounded-full border px-2 text-xs font-bold">{r.payment === 'card' ? 'Karte' : 'Bar'}</span>
-              {r.storno && <span className="text-xs font-bold text-[color:var(--gx-err)]">STORNIERT</span>}
-              <span className="ml-auto font-black">{formatCurrency(r.total)}</span>
-            </div>
-            <p className="gx-muted mt-1 text-xs">{r.items.join(' · ')}{r.employee ? ` — ${r.employee}` : ''}</p>
-          </li>
-        ))}
+        {s.recent.slice(0, 3).map(renderSale)}
       </ul>
+      {s.recent.length > 3 && (
+        <details className="mt-2">
+          <summary className="gx-btn min-h-11 cursor-pointer rounded-xl px-4 py-2 text-sm font-bold">Weitere Verkäufe anzeigen ({s.recent.length - 3})</summary>
+          <ul className="mt-2 space-y-2">{s.recent.slice(3).map(renderSale)}</ul>
+        </details>
+      )}
     </>
   );
 }

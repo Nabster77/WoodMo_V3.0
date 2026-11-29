@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { CartItem, Transaction, PaymentMethod, Location } from '@/types';
 import { formatCurrency } from '@/lib/format';
-import { buildCheckoutTransactions, cardPfandCashPayout, checkoutTotals, isCardWithCashPfandPayout } from '@/lib/checkoutTransactions';
+import { buildCheckoutTransactions, cardPfandCashPayout, checkoutBlockReason, checkoutTotals, isCardWithCashPfandPayout } from '@/lib/checkoutTransactions';
 import { X, Check, Receipt, Banknote, CreditCard, Coins, Recycle } from 'lucide-react';
 
 export type CheckoutSaveResult = 'queued-online' | 'queued-offline' | 'test';
@@ -50,7 +50,10 @@ export function CheckoutModal({ items, location, onComplete, onPaid, onCancel, c
   // Cash leaving the drawer with this receipt (Pfand payout or negative cash total).
   const cashOut = splitPayout ? cashPayout : (isPfandOnly || paymentMethod === 'cash') && total < 0 ? -total : 0;
   const cashShort = cashAvailable !== undefined && cashOut > 0.004 && cashAvailable - cashOut < -0.004;
-  const canPay = !saving && !paid && !cashShort && (isPfandOnly || (!!paymentMethod && !(paymentMethod === 'cash' && given < total)));
+  // 29.11.: Karte nur bei Betrag über 0 €. Bar bleibt immer möglich (auch 0 € und Minus = Geld zurück).
+  const blockReason = checkoutBlockReason(items, location, paymentMethod);
+  const cardBlocked = !isPfandOnly && total <= 0.004;
+  const canPay = !saving && !paid && !cashShort && !blockReason && (isPfandOnly || (!!paymentMethod && !(paymentMethod === 'cash' && given < total)));
 
     async function handleConfirm() {
     if (saving || paid) return;
@@ -142,7 +145,8 @@ export function CheckoutModal({ items, location, onComplete, onPaid, onCancel, c
             </button>
             <button
               onClick={() => setPaymentMethod('card')}
-              className={`flex items-center justify-center gap-2 rounded-xl py-3 text-sm font-bold transition active:scale-95 ${
+              disabled={cardBlocked}
+              className={`flex items-center justify-center gap-2 rounded-xl py-3 text-sm font-bold transition active:scale-95 disabled:cursor-not-allowed disabled:opacity-40 ${
                 paymentMethod === 'card'
                   ? 'bg-blue-600 text-white shadow-md'
                   : 'border border-gray-200 bg-white text-gray-600 hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300'
@@ -155,6 +159,18 @@ export function CheckoutModal({ items, location, onComplete, onPaid, onCancel, c
           {/* Cash given + change */}
           {paymentMethod === 'cash' && (
             <div className="space-y-2 rounded-xl bg-gray-50 p-3 dark:bg-gray-900/40">
+              {/* 29.11.: Schnellbuttons tragen den Geldschein in „Gegeben“ ein; nochmals tippen = leeren (passend). */}
+              <div className="grid grid-cols-5 gap-1.5" role="group" aria-label="Schnellauswahl Gegeben">
+                {[5, 10, 20, 50, 100].map((note) => {
+                  const active = givenEntered && Math.abs(given - note) < 0.004;
+                  return (
+                    <button key={note} type="button" onClick={() => setGivenAmount(active ? '' : String(note))}
+                      className={`min-h-10 rounded-lg border text-sm font-bold transition active:scale-95 ${active ? 'border-green-600 bg-green-600 text-white' : 'border-gray-200 bg-white text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200'}`}>
+                      {note} €
+                    </button>
+                  );
+                })}
+              </div>
               <div>
                 <label className="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">Gegeben</label>
                 <input
@@ -180,6 +196,7 @@ export function CheckoutModal({ items, location, onComplete, onPaid, onCancel, c
           )}
 
           </>)}
+                    {cardBlocked && <p role="alert" className="rounded-xl border border-amber-500 p-2 text-sm text-amber-700 dark:text-amber-300">Bei 0 € oder Minusbetrag ist keine Kartenzahlung möglich. Bitte BAR wählen.</p>}
                     {cashShort && <p role="alert" className="rounded-xl border border-red-500 p-2 text-sm text-red-600 dark:text-red-300">Nicht genug Bargeld in der Kasse: Bestand {formatCurrency(cashAvailable ?? 0)}, Auszahlung {formatCurrency(cashOut)}. Bitte zuerst eine Einlage buchen.</p>}
                     {saveError && <p role="alert" className="rounded-xl border border-red-500 p-2 text-sm text-red-600 dark:text-red-300">Buchung nicht gespeichert: {saveError}</p>}
           <button

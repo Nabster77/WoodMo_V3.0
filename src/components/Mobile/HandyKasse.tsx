@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, ChevronDown, ChevronUp, ShoppingCart, Loader2, Minus, Plus, RefreshCw, Search, Star, Trash2, Wine, X } from 'lucide-react';
+import { ShotButton } from '@/components/ShotButton';
+import { ArrowLeft, ArrowRight, ChevronDown, ChevronUp, ShoppingCart, Loader2, Minus, Plus, RefreshCw, Search, Star, Trash2, X } from 'lucide-react';
 import { callMobile, MobileApiError, newMobileReceiptId } from '@/lib/mobileApi';
 import { formatCurrency } from '@/lib/format';
 import { SwipeConfirm } from './SwipeConfirm';
@@ -54,6 +55,7 @@ export function HandyKasse({ pairing, ended, online, setOnline, onEnded, setBusy
   const [cartOpen, setCartOpen] = useState(true);
   const [cart, setCart] = useState<Line[]>([]);
   const [payment, setPayment] = useState<'cash' | 'card' | null>(null);
+  const [given, setGiven] = useState<number | null>(null); // nur Anzeige für Rückgeld (Schnellauswahl, kein freies Feld)
   const [sales, setSales] = useState<Sale[]>([]);
   const [shotLine, setShotLine] = useState<number | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -160,7 +162,7 @@ export function HandyKasse({ pairing, ended, online, setOnline, onEnded, setBusy
     const entry: Sale = { id: newMobileReceiptId(), payment: effectivePayment, lines: cart, retoure, total: round2(total - retoureAmount), at: Date.now(), state: 'pending' };
     setSales((list) => [entry, ...list].slice(0, 20));
     const ok = await send(entry);
-    if (ok) { setCart([]); setPayment(null); setRetoure(0); }
+    if (ok) { setCart([]); setPayment(null); setGiven(null); setRetoure(0); }
     setSending(false); setBusy(false);
   }
 
@@ -261,7 +263,7 @@ export function HandyKasse({ pairing, ended, online, setOnline, onEnded, setBusy
                   <button type="button" aria-label="Position löschen" onClick={() => remove(index)} className="flex h-9 w-9 items-center justify-center rounded-lg text-[color:var(--gx-err)]"><Trash2 className="h-4 w-4" /></button>
                 </div>
                 {product?.hasShot && (
-                  <button type="button" onClick={() => setShotLine(index)} className="gx-btn mt-1 flex min-h-7 items-center gap-1 rounded-lg px-2 text-xs font-bold"><Wine className="h-3.5 w-3.5" /> Schuss</button>
+                  <div className="mt-1"><ShotButton onClick={() => setShotLine(index)} label="Schuss wählen" /></div>
                 )}
               </li>
             );
@@ -286,9 +288,23 @@ export function HandyKasse({ pairing, ended, online, setOnline, onEnded, setBusy
         {hasGoods && (
           <div className="mt-1.5 grid grid-cols-2 gap-1.5">
             {(['cash', 'card'] as const).map((method) => (
-              <button key={method} type="button" onClick={() => setPayment(method)} disabled={ended}
+              <button key={method} type="button" onClick={() => { setPayment(method); setGiven(null); }} disabled={ended}
                 className={`gx-btn min-h-10 rounded-xl text-base font-extrabold ${payment === method ? 'gx-btn-ok' : ''}`}>{method === 'cash' ? 'Bar' : 'Karte'}</button>
             ))}
+          </div>
+        )}
+        {hasGoods && payment === 'cash' && payAmount > 0 && (
+          <div className="mt-1.5" role="group" aria-label="Gegeben">
+            <p className="gx-muted text-xs font-bold">Gegeben</p>
+            <div className="mt-1 grid grid-cols-5 gap-1.5">
+              {[5, 10, 20, 50, 100].map((note) => (
+                <button key={note} type="button" onClick={() => setGiven((g) => g === note ? null : note)}
+                  className={`gx-btn min-h-9 rounded-lg text-sm font-extrabold ${given === note ? 'gx-btn-ok' : ''}`}>{note} €</button>
+              ))}
+            </div>
+            {given !== null && (given >= payAmount
+              ? <p className="mt-1 flex justify-between text-sm font-extrabold text-[color:var(--gx-ok)]"><span>Rückgeld</span><span>{formatCurrency(round2(given - payAmount))}</span></p>
+              : <p className="mt-1 flex justify-between text-sm font-extrabold text-[color:var(--gx-warn)]"><span>Noch offen</span><span>{formatCurrency(round2(payAmount - given))}</span></p>)}
           </div>
         )}
         <div className="mt-1.5">

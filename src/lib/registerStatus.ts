@@ -49,8 +49,14 @@ export function summarizeRegisters(sessions: readonly CashSession[]): RegisterSt
 /** Prüft den Kassenstatus direkt in der Cloud. Ohne Antwort gilt das Update als NICHT bereit. */
 export async function checkRegistersClosedInCloud(): Promise<RegisterStatus> {
   try {
-    const latest = await fetchLatestBookingReset();
-    return summarizeRegisters(await fetchCashSessions(latest?.generation ?? 0));
+    // 29.11.: Zeitlimit, damit „Wird geprüft …“ nie endlos stehen bleibt.
+    const work = (async () => {
+      const latest = await fetchLatestBookingReset();
+      return summarizeRegisters(await fetchCashSessions(latest?.generation ?? 0));
+    })();
+    let timer = 0;
+    const limit = new Promise<never>((_, reject) => { timer = window.setTimeout(() => reject(new Error('keine Antwort der Cloud')), 20_000); });
+    return await Promise.race([work, limit]).finally(() => window.clearTimeout(timer));
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     return { ready: false, allClosed: false, lines: [`Kassenstatus konnte nicht geprüft werden (${reason}). Bitte Internetverbindung prüfen und erneut versuchen.`] };
