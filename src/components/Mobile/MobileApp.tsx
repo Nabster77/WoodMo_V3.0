@@ -113,7 +113,7 @@ function ErrorLine({ text }: { text: string | null }) {
 }
 
 // ---------------- Pfand-Retoure ----------------
-interface PfandPairing { token: string; location: string; staff_name: string; pfand_amount: number; session_id: string }
+interface PfandPairing { token: string; location: string; staff_name: string; pfand_amount: number; session_id: string; test?: boolean }
 interface Booked { id: string; count: number; total: number; at: number; state: 'ok' | 'pending' | 'queued' | 'error' }
 
 function PfandMobile({ initialCode }: { initialCode: string }) {
@@ -319,6 +319,7 @@ function PfandBooking({ pairing, onEnd }: { pairing: PfandPairing; onEnd: () => 
           <p className="gx-heading text-xs font-bold uppercase tracking-[.14em]">WOODMO</p>
           <h1 className="gx-text truncate text-xl font-extrabold">{view === 'kasse' ? 'Handykasse' : 'Pfand-Retoure'}</h1>
           <p className="gx-muted truncate text-xs font-semibold">{pairing.location} · {pairing.staff_name} · Handy gekoppelt</p>
+          {pairing.test && <p className="mt-0.5 inline-block rounded-md border border-amber-400 px-2 py-0.5 text-xs font-extrabold text-amber-400">TESTMODUS · nichts wird gespeichert</p>}
         </div>
         {!ended && <button type="button" onClick={() => setMinimized(true)} aria-label="Minimieren (Kopplung bleibt)"
           className="gx-btn flex min-h-12 items-center justify-center gap-1 rounded-xl px-3 text-sm font-bold"><ChevronDown className="h-5 w-5" /> Minimieren</button>}

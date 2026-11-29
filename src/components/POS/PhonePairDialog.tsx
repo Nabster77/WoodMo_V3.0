@@ -9,6 +9,8 @@ interface Props {
   session: CashSession;
   staff: StaffUser;
   pfandAmount: number;
+  /** Testmodus der Kasse: Handy rechnet wie echt, bucht aber nie. */
+  testMode?: boolean;
   onClose: () => void;
   /** true, solange mindestens ein Handy gekoppelt ist (Kasse gleicht dann häufiger ab). */
   onPairedChange: (paired: boolean) => void;
@@ -19,10 +21,11 @@ interface Props {
 interface Pairing { id?: string; staff_name: string; claimed_at: string | null; last_used_at: string | null }
 
 /** 27.11.: Handy für Pfand-Retouren an die offene Kasse koppeln. Bucht nur über die Cloud-Prüfung. */
-export function PhonePairDialog({ session, staff, pfandAmount, onClose, onPairedChange, onPaired }: Props) {
+export function PhonePairDialog({ session, staff, pfandAmount, testMode = false, onClose, onPairedChange, onPaired }: Props) {
   const [code, setCode] = useState<{ code: string; expiresAt: number } | null>(null);
   /** 29.11.: Ein Knopf. Das Handy startet in der Handykasse und schaltet selbst zum Retoure-Modus um. */
   const start = 'kasse' as const;
+  const pairId = (testMode ? 'TEST:' : '') + session.id;
   const [pairings, setPairings] = useState<Pairing[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -31,7 +34,7 @@ export function PhonePairDialog({ session, staff, pfandAmount, onClose, onPaired
 
   const refresh = useCallback(async () => {
     try {
-      const result = await callMobileAsTablet<{ pairings: Pairing[] }>('pair_list', { session_id: session.id });
+      const result = await callMobileAsTablet<{ pairings: Pairing[] }>('pair_list', { session_id: pairId });
       setPairings(result.pairings);
       const count = result.pairings.filter((p) => p.claimed_at).length;
       onPairedChange(count > 0);
@@ -40,7 +43,7 @@ export function PhonePairDialog({ session, staff, pfandAmount, onClose, onPaired
       claimedCount.current = count;
       if (before >= 0 && count > before) onPaired();
     } catch { /* Anzeige bleibt; nächster Versuch folgt */ }
-  }, [session.id, onPairedChange, onPaired]);
+  }, [pairId, onPairedChange, onPaired]);
 
   useEffect(() => {
     void refresh();
@@ -53,7 +56,7 @@ export function PhonePairDialog({ session, staff, pfandAmount, onClose, onPaired
     setBusy(true); setError(null);
     try {
       const result = await callMobileAsTablet<{ code: string; expires_at: number }>('pair_create', {
-        session_id: session.id, location: session.location, staff_id: staff.id, staff_name: staff.name, pfand_amount: pfandAmount,
+        session_id: pairId, location: session.location, staff_id: staff.id, staff_name: staff.name, pfand_amount: pfandAmount,
       });
       setCode({ code: result.code, expiresAt: result.expires_at });
     } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
@@ -63,7 +66,7 @@ export function PhonePairDialog({ session, staff, pfandAmount, onClose, onPaired
   async function revoke(pairingId?: string) {
     setBusy(true); setError(null);
     try {
-      await callMobileAsTablet('pair_revoke', pairingId ? { session_id: session.id, pairing_id: pairingId } : { session_id: session.id });
+      await callMobileAsTablet('pair_revoke', pairingId ? { session_id: pairId, pairing_id: pairingId } : { session_id: pairId });
       if (pairingId) await refresh();
       else { setCode(null); setPairings([]); onPairedChange(false); }
     } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
@@ -81,6 +84,7 @@ export function PhonePairDialog({ session, staff, pfandAmount, onClose, onPaired
           <h2 className="text-xl font-bold">Handykopplung</h2>
           <button type="button" aria-label="Schließen" onClick={onClose} className="ml-auto flex h-10 w-10 items-center justify-center rounded-xl"><X className="h-5 w-5" /></button>
         </div>
+        {testMode && <p className="mb-3 rounded-xl border border-amber-400 px-3 py-2 text-sm font-bold">TESTMODUS: Das Handy rechnet und zeigt alles wie echt, speichert aber nichts. Diese Buchungen erscheinen weder im Journal noch in der Cloud.</p>}
         <p className="mb-3 text-sm">Das Handy bucht in diese Kasse: <strong>{session.location}</strong>, Mitarbeiter {staff.name}. Am Handy kann jederzeit zwischen <strong>Handykasse</strong> und <strong>Retoure-Modus</strong> (Pfand {formatCurrency(pfandAmount)} je Stück) gewechselt werden. Dieselbe Kopplung, dieselbe Kassensitzung.</p>
         {code && secondsLeft > 0 ? (
           <div className="mb-3 rounded-2xl border p-4 text-center">
@@ -125,7 +129,7 @@ export function PhonePairDialog({ session, staff, pfandAmount, onClose, onPaired
             <button type="button" disabled={busy} onClick={() => void create()} className="mt-2 min-h-11 w-full rounded-xl text-sm font-bold">Erneut versuchen</button>
           </div>
         )}
-        <p className="mt-3 text-xs">Die Kopplung endet automatisch mit dem Tagesabschluss. Handy-Buchungen erscheinen hier nach dem nächsten Abgleich (wenige Sekunden).</p>
+        <p className="mt-3 text-xs">Die Kopplung endet automatisch mit dem Tagesabschluss. {testMode ? 'Im Testmodus werden keine Handy-Buchungen gespeichert.' : 'Handy-Buchungen erscheinen hier nach dem nächsten Abgleich (wenige Sekunden).'}</p>
       </div>
     </div>
   );

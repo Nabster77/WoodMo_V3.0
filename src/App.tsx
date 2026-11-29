@@ -434,9 +434,10 @@ export default function App({ adminStartup = false }: { adminStartup?: boolean }
   useEffect(() => installKeyboardOnTap(), []);
   useEffect(() => { installStyledAlert(); }, []);
   // Lebenszeichen an gekoppelte Handys: ohne Meldung (Kassen-App geschlossen) endet deren Kopplung nach 30 Minuten.
-  const pairSessionId = store.activeSession && !store.activeSession.closed ? store.activeSession.id : null;
+  // 29.11.: Im Testmodus gehört die Handy-Kopplung zu 'TEST:<Sitzung>' (Handy bucht dann nie in die Cloud).
+  const pairSessionId = store.activeSession && !store.activeSession.closed ? (testMode ? 'TEST:' : '') + store.activeSession.id : null;
   useEffect(() => {
-    if (!pairSessionId || testMode) return;
+    if (!pairSessionId) return;
     const beat = () => {
       if (!navigator.onLine) return;
       void callMobileAsTablet<{ active: number; total?: number }>('pair_heartbeat', { session_id: pairSessionId })
@@ -452,7 +453,7 @@ export default function App({ adminStartup = false }: { adminStartup?: boolean }
   }, [pairSessionId, testMode]);
   // Kassen-App wird geschlossen (Tab/App weg): Kopplungen sofort beenden. Bildschirmsperre oder Hintergrund zählt nicht.
   useEffect(() => {
-    if (!pairSessionId || testMode) return;
+    if (!pairSessionId) return;
     const onPageHide = (event: PageTransitionEvent) => { if (!event.persisted) revokePairingsOnClose(pairSessionId); };
     window.addEventListener('pagehide', onPageHide);
     return () => window.removeEventListener('pagehide', onPageHide);
@@ -462,7 +463,7 @@ export default function App({ adminStartup = false }: { adminStartup?: boolean }
   useEffect(() => {
     const previous = previousPairSession.current;
     previousPairSession.current = pairSessionId;
-    if (previous && !pairSessionId && !testMode) {
+    if (previous && !pairSessionId) {
       setPhonePaired(false); setPhoneLost(false);
       void callMobileAsTablet('pair_revoke', { session_id: previous }).catch(() => undefined);
     }
@@ -1289,7 +1290,7 @@ export default function App({ adminStartup = false }: { adminStartup?: boolean }
                       <button type="button" onClick={() => chooseCashAction('correction')} className="gx-btn flex min-h-20 min-w-0 flex-col items-center justify-center gap-2 rounded-2xl p-2 text-center text-sm font-bold">
                         <Settings className="h-5 w-5" /> Bestandskorrektur
                       </button>
-                      {!testMode && (
+                      {(
                         <button type="button" onClick={() => { setMenuOpen(false); setShowPhonePair(true); }} className="gx-btn flex min-h-20 min-w-0 flex-col items-center justify-center gap-2 rounded-2xl p-2 text-center text-sm font-bold">
                           <Smartphone className="h-5 w-5" /> Handykopplung{phonePaired ? ' ●' : ''}
                         </button>
@@ -1309,7 +1310,7 @@ export default function App({ adminStartup = false }: { adminStartup?: boolean }
       )}
 
       {showPhonePair && store.activeSession && currentStaff && (
-        <PhonePairDialog session={store.activeSession} staff={currentStaff}
+        <PhonePairDialog session={store.activeSession} staff={currentStaff} testMode={testMode}
           pfandAmount={store.pfandSettings[store.activeSession.location]}
           onClose={() => setShowPhonePair(false)} onPairedChange={(paired) => { setPhonePaired(paired); if (paired) setPhoneLost(false); }} onPaired={handlePhonePaired} />
       )}
