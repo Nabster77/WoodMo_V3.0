@@ -113,7 +113,7 @@ assert.match(pos, /loadJSON<boolean>\(TILE_IMAGES_KEY, false\) === true/);
   assert.doesNotMatch(app, /Offline-Quarantäne:/);
   console.log('SICHERHEITSARCHIV: Hinweis nur für Admins und nur bei nicht übertragenen Bons/Kassen.');
 }
-assert.match(pos, /openDialogAfterConfirmedClose\.current = true;\n\s*const result = await onCloseCash/);
+assert.match(pos, /openDialogAfterConfirmedClose\.current = !onAfterClose;\n\s*const result = await onCloseCash/);
 assert.match(readFileSync('src/components/Admin/AdminScreen.tsx','utf8'), /<LiveSessionOverview transactions=\{overviewTransactions\}/);
 
 // Bilder an/aus je Warengruppe (Wunsch 18.11.2026 17:59), pro Gerät.
