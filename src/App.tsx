@@ -61,7 +61,7 @@ import { RestoreProgressOverlay } from '@/components/RestoreProgressOverlay';
 import { runResetSafetyChecks, type ResetSafetyResult } from '@/lib/resetSafetyChecklist';
 import { installKeyboardOnTap } from '@/lib/keyboardOnTap';
 import { installStyledAlert } from '@/lib/styledAlert';
-import { IDLE_TEST_KEY, MIDNIGHT_PENDING_KEY, idleReached, idleThresholdMs, isTestBuild, lastActivityAt, markActivity } from '@/lib/idleGuard';
+import { MIDNIGHT_PENDING_KEY, idleReached, idleThresholdMs, isTestBuild, lastActivityAt, markActivity } from '@/lib/idleGuard';
 import { withUpdateTimeout, autoUpdateAllowed, dayChanged, DAY_KEY, MIDNIGHT_KEY, midnightActive } from '@/lib/updateGate';
 import { PhonePairDialog } from '@/components/POS/PhonePairDialog';
 import { callMobileAsTablet, revokePairingsOnClose } from '@/lib/mobileApi';
