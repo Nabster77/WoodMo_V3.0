@@ -60,7 +60,7 @@ import { RestoreProgressOverlay } from '@/components/RestoreProgressOverlay';
 import { runResetSafetyChecks, type ResetSafetyResult } from '@/lib/resetSafetyChecklist';
 import { installKeyboardOnTap } from '@/lib/keyboardOnTap';
 import { installStyledAlert } from '@/lib/styledAlert';
-import { autoUpdateAllowed, dayChanged, DAY_KEY, MIDNIGHT_KEY, midnightActive } from '@/lib/updateGate';
+import { withUpdateTimeout, autoUpdateAllowed, dayChanged, DAY_KEY, MIDNIGHT_KEY, midnightActive } from '@/lib/updateGate';
 import { PhonePairDialog } from '@/components/POS/PhonePairDialog';
 import { callMobileAsTablet, revokePairingsOnClose } from '@/lib/mobileApi';
 import { installFullscreenToggle } from '@/lib/fullscreenToggle';
@@ -599,9 +599,11 @@ export default function App({ adminStartup = false }: { adminStartup?: boolean }
     setUpdatePhase('preparing');
     try {
       if (!supabase || testMode) throw new Error('Der Cloud-Abgleich für das Update benötigt den aktiven Modus.');
-      await requireRegistersClosed();
-      await checkStartupData();
-      await preparePublishedUpdate(candidate);
+      await withUpdateTimeout((async () => {
+        await requireRegistersClosed();
+        await checkStartupData();
+        await preparePublishedUpdate(candidate);
+      })(), 120_000, 'Die Update-Vorbereitung');
       setUpdatePhase('prepared');
     } catch (error) {
       setUpdateError(readableSyncError(error));
@@ -641,15 +643,17 @@ export default function App({ adminStartup = false }: { adminStartup?: boolean }
     setSyncPercent(0);
     setUpdatePhase('syncing');
     try {
-      if (!(await isReachable())) throw new Error(STARTUP_OFFLINE_MESSAGE);
-      setSyncPercent(20);
-      const result = await syncNow(true);
-      if (!result.ok) throw new Error(result.error || 'Der Cloud-Abgleich konnte nicht abgeschlossen werden.');
-      setSyncPercent(80);
-      await staff.sync();
-      await checkStartupData();
-      if ((await readPendingOutbox()).length) throw new Error('Es sind noch lokale Übertragungen offen. Bitte erneut synchronisieren.');
-      syncedCashDigest.current = await startupCashDigest();
+      await withUpdateTimeout((async () => {
+        if (!(await isReachable())) throw new Error(STARTUP_OFFLINE_MESSAGE);
+        setSyncPercent(20);
+        const result = await syncNow(true);
+        if (!result.ok) throw new Error(result.error || 'Der Cloud-Abgleich konnte nicht abgeschlossen werden.');
+        setSyncPercent(80);
+        await staff.sync();
+        await checkStartupData();
+        if ((await readPendingOutbox()).length) throw new Error('Es sind noch lokale Übertragungen offen. Bitte erneut synchronisieren.');
+        syncedCashDigest.current = await startupCashDigest();
+      })(), 150_000, 'Der Cloud-Abgleich');
       setSyncPercent(100);
       setUpdatePhase('synced');
     } catch (error) {
@@ -666,12 +670,14 @@ export default function App({ adminStartup = false }: { adminStartup?: boolean }
     setUpdateError(null);
     setUpdatePhase('activating');
     try {
-      await requireRegistersClosed();
-      if ((await readPendingOutbox()).length || await startupCashDigest() !== syncedCashDigest.current) {
-        syncedCashDigest.current = null;
-        throw new Error('Der Kassenstand hat sich seit dem Abgleich geändert. Bitte erneut synchronisieren.');
-      }
-      await activatePublishedUpdate(candidate);
+      await withUpdateTimeout((async () => {
+        await requireRegistersClosed();
+        if ((await readPendingOutbox()).length || await startupCashDigest() !== syncedCashDigest.current) {
+          syncedCashDigest.current = null;
+          throw new Error('Der Kassenstand hat sich seit dem Abgleich geändert. Bitte erneut synchronisieren.');
+        }
+        await activatePublishedUpdate(candidate);
+      })(), 180_000, 'Die Aktivierung');
       setInitialSetupPending(false);
       setUpdatePhase('reload');
       window.location.reload();

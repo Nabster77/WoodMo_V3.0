@@ -39,3 +39,8 @@ assert.match(app, /midnightRef\.current\(\)/);
 assert.match(app, /if \(!updateSafeView \|\| currentStaff \|\| testMode\) return;/, 'nie bei angemeldetem Mitarbeiter');
 assert.match(app, /onAfterClose=/, 'automatische Abmeldung nach Tagesabschluss');
 console.log('update-gate: ok');
+const gate = await import('../src/lib/updateGate.ts');
+await assert.rejects(gate.withUpdateTimeout(new Promise(() => undefined), 20, 'Test'), /dauert zu lange/);
+assert.equal(await gate.withUpdateTimeout(Promise.resolve(5), 1000, 'Test'), 5);
+assert.equal((app.match(/withUpdateTimeout\(/g) ?? []).length, 3, 'prepare, sync, finish haben ein Zeitlimit');
+assert.match(readFileSync(new URL('../src/lib/supabaseClient.ts', import.meta.url), 'utf8'), /withLockTimeout/);

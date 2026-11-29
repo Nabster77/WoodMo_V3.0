@@ -40,3 +40,12 @@ export function autoUpdateAllowed(input: AutoUpdateInput): boolean {
   if (!input.registersChecked) return false;
   return input.allClosed || !input.openLocalSession || input.midnightPassed;
 }
+
+/** Jeder Schritt des Update-Ablaufs hat ein Zeitlimit: nie endlos „hängen“, immer Fehlermeldung + „Erneut“. */
+export function withUpdateTimeout<T>(work: Promise<T>, ms: number, step: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${step} dauert zu lange. Bitte andere WOODMO-Fenster schließen und erneut versuchen.`)), ms);
+  });
+  return Promise.race([work, limit]).finally(() => clearTimeout(timer));
+}
