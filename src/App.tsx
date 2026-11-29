@@ -1183,6 +1183,9 @@ export default function App({ adminStartup = false }: { adminStartup?: boolean }
     // well. The next person must authenticate with their own credentials.
     setManagementAdministrator(null);
     setAdminUnlocked(false); resetJournalSelection();
+    // 29.11.: Nach dem Abmelden direkt zur Startseite (kein Hinweis „Bitte zuerst anmelden“); weiter mit „Kasse fortsetzen“.
+    setMenuOpen(false);
+    setHomeVisible(true);
   }
 
   // Keep the current action visible in the heading even when it opens a

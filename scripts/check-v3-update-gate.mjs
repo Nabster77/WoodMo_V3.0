@@ -50,3 +50,4 @@ assert.match(viteCfg, /name: 'WOODMO Kassen-App Version 3\.0',/, 'Literal bleibt
 assert.doesNotMatch(viteCfg, /withVersionName/);
 assert.match(app, /data-testid="app-version">V\{APP_VERSION\}/, 'Version klein unter Kasse');
 assert.match(app, /document\.title = `WOODMO Kassen-App Version \$\{APP_VERSION\}`/);
+assert.match(app, /Nach dem Abmelden direkt zur Startseite/, 'Abmelden springt zur Startseite');
