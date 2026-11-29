@@ -1,0 +1,41 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { autoUpdateAllowed, dayChanged, dayKey, midnightActive } from '../src/lib/updateGate.ts';
+
+const at = (y, m, d, h, min) => new Date(y, m - 1, d, h, min, 0).getTime();
+
+// Mitternacht: 23:59 gleicher Tag, 00:00 neuer Tag.
+assert.equal(dayChanged(dayKey(at(2026, 11, 29, 20, 0)), at(2026, 11, 29, 23, 59)).changed, false);
+assert.equal(dayChanged(dayKey(at(2026, 11, 29, 20, 0)), at(2026, 11, 30, 0, 0)).changed, true);
+assert.equal(dayChanged(null, at(2026, 11, 30, 0, 0)).changed, false, 'erster Start: kein Mitternachtsereignis');
+// App war über Nacht aus: Tag hat gewechselt, Merker wird gesetzt.
+assert.equal(dayChanged('2026-11-27', at(2026, 11, 29, 9, 0)).changed, true);
+// Jahreswechsel
+assert.equal(dayChanged('2026-12-31', at(2027, 1, 1, 0, 0)).changed, true);
+
+// Merker gilt 20 h, nicht in der Zukunft.
+const passed = at(2026, 11, 30, 0, 0);
+assert.equal(midnightActive(passed, at(2026, 11, 30, 0, 1)), true);
+assert.equal(midnightActive(passed, at(2026, 11, 30, 12, 0)), true);
+assert.equal(midnightActive(passed, at(2026, 11, 30, 20, 1)), false);
+assert.equal(midnightActive(null, passed), false);
+
+const base = { registersChecked: true, allClosed: false, openLocalSession: true, midnightPassed: false };
+// Mitarbeiter hat die Kasse offen, Update wartet.
+assert.equal(autoUpdateAllowed(base), false);
+// Tagesabschluss gemacht (alle Kassen zu).
+assert.equal(autoUpdateAllowed({ ...base, allClosed: true }), true);
+// Tagesabschluss auf diesem Gerät (keine offene Sitzung mehr), andere Kasse evtl. offen.
+assert.equal(autoUpdateAllowed({ ...base, openLocalSession: false }), true);
+// Mitternacht, Kasse bleibt offen.
+assert.equal(autoUpdateAllowed({ ...base, midnightPassed: true }), true);
+// Cloud-Status nicht prüfbar: nie.
+assert.equal(autoUpdateAllowed({ ...base, registersChecked: false, allClosed: true, midnightPassed: true }), false);
+
+// Verdrahtung in App.tsx
+const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
+assert.match(app, /autoUpdateAllowed\(\{/);
+assert.match(app, /midnightRef\.current\(\)/);
+assert.match(app, /if \(!updateSafeView \|\| currentStaff \|\| testMode\) return;/, 'nie bei angemeldetem Mitarbeiter');
+assert.match(app, /onAfterClose=/, 'automatische Abmeldung nach Tagesabschluss');
+console.log('update-gate: ok');

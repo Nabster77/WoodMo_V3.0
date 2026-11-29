@@ -60,6 +60,7 @@ import { RestoreProgressOverlay } from '@/components/RestoreProgressOverlay';
 import { runResetSafetyChecks, type ResetSafetyResult } from '@/lib/resetSafetyChecklist';
 import { installKeyboardOnTap } from '@/lib/keyboardOnTap';
 import { installStyledAlert } from '@/lib/styledAlert';
+import { autoUpdateAllowed, dayChanged, DAY_KEY, MIDNIGHT_KEY, midnightActive } from '@/lib/updateGate';
 import { PhonePairDialog } from '@/components/POS/PhonePairDialog';
 import { callMobileAsTablet, revokePairingsOnClose } from '@/lib/mobileApi';
 import { installFullscreenToggle } from '@/lib/fullscreenToggle';
@@ -525,12 +526,52 @@ export default function App({ adminStartup = false }: { adminStartup?: boolean }
     autoChecking.current = true;
     // Automatisch nur, wenn alle Kassen abgeschlossen sind; sonst wartet das Update auf „Jetzt installieren“.
     void checkRegistersClosedInCloud().then((status) => {
-      if (!status.ready || !status.allClosed) return;
+      // 29.11.: Start, sobald kein Mitarbeiter angemeldet ist UND der Tagesabschluss gemacht wurde (alle Kassen zu / keine offene Kasse
+      // auf diesem Gerät) ODER Mitternacht erreicht wurde (Kasse bleibt offen und wird nach dem Update fortgesetzt).
+      let passedAt: number | null = null;
+      try { passedAt = Number(localStorage.getItem(MIDNIGHT_KEY)) || null; } catch { /* ignore */ }
+      if (!autoUpdateAllowed({
+        registersChecked: status.ready, allClosed: status.allClosed,
+        openLocalSession: !!store.activeSession && !store.activeSession.closed,
+        midnightPassed: midnightActive(passedAt, Date.now()),
+      })) return;
       autoUpdate.current = true;
       void prepareUpdate();
     }).finally(() => { autoChecking.current = false; setReminderTick((n) => n + 1); });
   // eslint-disable-next-line react-hooks/exhaustive-deps -- startet nur bei passender Lage
   }, [autoInstallPending, candidate, updatePhase, updateSafeView, currentStaff, testMode]);
+
+  // 29.11.: Um 00:00 Uhr wird ein noch angemeldeter Mitarbeiter automatisch abgemeldet (nur der Login-Status; Kassensitzung,
+  // Buchungen und Kassenbestand bleiben, die Abmeldung wird in der Sitzung gespeichert und synchronisiert). Danach darf ein
+  // wartendes Update selbst starten. Läuft die App um Mitternacht nicht, wird der Tageswechsel beim nächsten Öffnen erkannt.
+  const midnightRef = useRef<() => void>(() => undefined);
+  midnightRef.current = () => {
+    let stored: string | null = null;
+    try { stored = localStorage.getItem(DAY_KEY); } catch { /* ignore */ }
+    const { changed, today } = dayChanged(stored, Date.now());
+    if (stored === today) return;
+    try { localStorage.setItem(DAY_KEY, today); } catch { /* ignore */ }
+    if (!changed) return;
+    try { localStorage.setItem(MIDNIGHT_KEY, String(Date.now())); } catch { /* ignore */ }
+    if (currentStaff) {
+      recordStaff('logout', currentStaff);
+      setCurrentStaff(null);
+      setManagementAdministrator(null);
+      setAdminUnlocked(false);
+      setMenuOpen(false);
+      setHomeVisible(true);
+      resetJournalSelection();
+      void syncNow();
+    }
+    void checkForUpdate(true).then(() => setReminderTick((n) => n + 1)).catch(() => undefined);
+  };
+  useEffect(() => {
+    midnightRef.current();
+    const timer = window.setInterval(() => midnightRef.current(), 10_000);
+    const onVisible = () => { if (document.visibilityState === 'visible') midnightRef.current(); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => { window.clearInterval(timer); document.removeEventListener('visibilitychange', onVisible); };
+  }, []);
 
   // Sicherheitsprüfung 23.11.: Update nur, wenn in der Cloud ALLE Kassen endgültig
   // abgeschlossen sind. Ohne Cloud-Antwort gilt das Update als nicht freigegeben.
@@ -1511,6 +1552,7 @@ export default function App({ adminStartup = false }: { adminStartup?: boolean }
             lastStaffId={lastStaffId}
             onDiscardEmptySession={discardUnusedSession}
             onHome={goHome}
+            onAfterClose={goHome}
             openingBalanceSuggestions={openingBalanceSuggestions}
             openingBalanceDates={openingBalanceDates}
             openSessionsByLocation={openSessionsByLocation}

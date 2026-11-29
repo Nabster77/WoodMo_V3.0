@@ -73,6 +73,8 @@ interface Props {
   lastStaffId: string | null;
   onDiscardEmptySession: () => Promise<void>;
   onHome?: () => void;
+  /** 29.11.: Nach bestätigtem Tagesabschluss (Hinweis „OK“ oder nach 6 s): Mitarbeiter wird abgemeldet, danach kann ein wartendes Update starten. */
+  onAfterClose?: () => void;
   openingBalanceSuggestions?: Record<Location, number | null>;
   openingBalanceDates?: Record<Location, number | null>;
   /** Offene Kasse je Standort; im Eröffnungsfenster „weiterführen“ für den gewählten Standort. */
@@ -98,7 +100,7 @@ const PFAND_RETOURE_PRODUCT: Product = {
 export function POSScreen({
   categories, products, shotOptions, activeSession, onCheckout,
   onOpenCash, onCorrectOpening, onCashEntry, onCloseCash, transactions, stornos, stornoStatus, stornoError, stornoServiceReady, testMode, onCommitStorno, onMoveProduct,
-  headerAction, onHeaderActionConsumed, loginRequest, selectedLocation, pfandSettings, staffUsers, currentStaff, online, onStaffAuthenticated, onSetInitialCredentials, onConfigureStaffSecurity, onResetStaffPassword, lastStaffId, onDiscardEmptySession, onHome, openingBalanceSuggestions, openingBalanceDates, openSessionsByLocation, onContinueSessionAt,
+  headerAction, onHeaderActionConsumed, loginRequest, selectedLocation, pfandSettings, staffUsers, currentStaff, online, onStaffAuthenticated, onSetInitialCredentials, onConfigureStaffSecurity, onResetStaffPassword, lastStaffId, onDiscardEmptySession, onHome, onAfterClose, openingBalanceSuggestions, openingBalanceDates, openSessionsByLocation, onContinueSessionAt,
 }: Props) {
   const [activeCat, setActiveCat] = useState<string>(categories[0]?.id ?? '');
   const [cart, setCart] = useState<CartItem[]>([]);
@@ -132,11 +134,19 @@ export function POSScreen({
     if (!activeSession || !currentStaff) setShowOpenDialog(true);
   }, [loginRequest, activeSession, currentStaff]);
   const openDialogAfterConfirmedClose = useRef(false);
+  const afterCloseRef = useRef(onAfterClose);
+  afterCloseRef.current = onAfterClose;
   const [showCorrection, setShowCorrection] = useState(false);
   const [cashEntryType, setCashEntryType] = useState<'deposit' | 'withdrawal' | null>(null);
   const [showCloseDialog, setShowCloseDialog] = useState(false);
   const [shotProduct, setShotProduct] = useState<Product | null>(null);
   const [closeNotice, setCloseNotice] = useState<{ receipt?: string; synced: boolean; withdrawal: number } | null>(null);
+  const finishCloseNotice = useCallback(() => { setCloseNotice(null); afterCloseRef.current?.(); }, []);
+  useEffect(() => {
+    if (!closeNotice) return;
+    const timer = window.setTimeout(finishCloseNotice, 6000);
+    return () => window.clearTimeout(timer);
+  }, [closeNotice, finishCloseNotice]);
   const [shotCartIndex, setShotCartIndex] = useState<number | null>(null);
   const [showPfandRetoure, setShowPfandRetoure] = useState(false);
   const [showBonliste, setShowBonliste] = useState(false);
@@ -855,7 +865,7 @@ export function POSScreen({
             <p className={`mt-1 text-sm font-bold ${closeNotice.synced ? 'text-green-600 dark:text-green-400' : 'text-amber-600 dark:text-amber-400'}`}>
               {closeNotice.synced ? '✓ Synchronisiert – in der Cloud bestätigt' : 'Testmodus – nicht in der Cloud gespeichert'}
             </p>
-            <button type="button" onClick={() => setCloseNotice(null)} className="mt-3 w-full rounded-xl bg-slate-900 py-2.5 text-sm font-bold text-white dark:bg-white dark:text-slate-900">OK</button>
+            <button type="button" onClick={finishCloseNotice} className="mt-3 w-full rounded-xl bg-slate-900 py-2.5 text-sm font-bold text-white dark:bg-white dark:text-slate-900">OK</button>
           </div>
         </div>
       )}
@@ -863,7 +873,8 @@ export function POSScreen({
         <DailyCloseDialog session={activeSession} transactions={transactions} stornos={stornos} currentStaff={currentStaff} onClose={async (bal, closingWithdrawalAmount, reason) => {
           // Set BEFORE awaiting: the active session can already disappear while the
           // close is confirmed; the opening dialog must still follow (Befund 17.11.2026).
-          openDialogAfterConfirmedClose.current = true;
+          // 29.11.: Mit automatischer Abmeldung nach dem Abschluss (onAfterClose) kein neuer Öffnungsdialog.
+          openDialogAfterConfirmedClose.current = !onAfterClose;
           const result = await onCloseCash(bal, closingWithdrawalAmount, reason);
           if (result.ok) {
             setShowCloseDialog(false);
