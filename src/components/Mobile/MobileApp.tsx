@@ -402,7 +402,7 @@ interface AdminLogin { token: string; name: string }
 interface Receipt { id: string; at: number; total: number; payment: string; employee: string | null; storno: boolean; items: string[] }
 interface OpenSession {
   session_id: string; location: string; opened_at: number; opened_by: string | null; opening_balance: number; logged_in: string[];
-  receipts: number; total: number; goods: number; pfand: number; cash: number; card: number; storno_gross: number; cash_balance: number;
+  receipts: number; total: number; goods: number; pfand: number; cash: number; card: number; storno_gross: number; cash_balance: number | null;
   last_receipt_at: number | null; recent: Receipt[];
   status?: 'open' | 'closed'; closed_at?: number | null; closing_balance?: number | null;
 }
@@ -476,17 +476,20 @@ function AdminOverview({ login, onLogout }: { login: AdminLogin; onLogout: () =>
   const [busy, setBusy] = useState(false);
   const [now, setNow] = useState(Date.now());
   const [selected, setSelected] = useState<string | null>(null);
+  // 29.11.: Kalender – Standard ist immer der aktuelle Stand (null); ein anderer Tag zeigt die Kassen dieses Tages.
+  const [day, setDay] = useState<string | null>(null);
+  const todayIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
   const load = useCallback(async () => {
     setBusy(true);
     try {
-      const result = await callMobile<{ sessions: OpenSession[] }>('admin_overview', { token: login.token });
+      const result = await callMobile<{ sessions: OpenSession[] }>('admin_overview', day ? { token: login.token, date: day } : { token: login.token });
       setSessions(result.sessions); setFetchedAt(Date.now()); setError(null);
     } catch (cause) {
       if (cause instanceof MobileApiError && cause.status === 401) { onLogout(); return; }
       setError(cause instanceof Error ? cause.message : String(cause));
     } finally { setBusy(false); }
-  }, [login.token, onLogout]);
+  }, [login.token, onLogout, day]);
 
   useEffect(() => {
     void load();
@@ -508,6 +511,14 @@ function AdminOverview({ login, onLogout }: { login: AdminLogin; onLogout: () =>
         {fetchedAt ? `Stand ${time(fetchedAt)}${stale ? ' – VERALTET, keine aktuelle Verbindung' : ''}` : 'Lädt …'}
         <button type="button" onClick={() => void load()} className="gx-btn ml-auto rounded-lg px-2 py-1 text-xs">Aktualisieren</button>
       </div>
+      <div className="mb-3 flex items-center gap-2 text-sm font-bold">
+        <label className="flex items-center gap-2 gx-muted">Tag
+          <input type="date" value={day ?? todayIso()} max={todayIso()} aria-label="Tag auswählen"
+            onChange={(e) => { const v = e.target.value; setSelected(null); setSessions(null); setDay(!v || v === todayIso() ? null : v); }}
+            className="rounded-lg border border-[color:var(--gx-edge)] bg-[color:var(--gx-field)] px-2 py-1 text-sm text-[color:var(--gx-text)]" />
+        </label>
+        {day && <button type="button" onClick={() => { setSelected(null); setSessions(null); setDay(null); }} className="gx-btn rounded-lg px-2 py-1 text-xs">Heute (aktuell)</button>}
+      </div>
       <ErrorLine text={error} />
       <div className={stale && sessions ? 'opacity-60' : ''}>
         {sessions && sessions.length === 0 && <p className="gx-panel rounded-2xl p-4 text-center font-semibold">Keine Kasse vorhanden.</p>}
@@ -520,7 +531,7 @@ function AdminOverview({ login, onLogout }: { login: AdminLogin; onLogout: () =>
             {s.status === 'closed' && s.closed_at ? <p className="mt-1 text-sm font-extrabold text-[color:var(--gx-warn)]">Kassenvorgang geschlossen am {new Date(s.closed_at).toLocaleString('de-DE', { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</p> : null}
             <p className="gx-muted mt-1 text-xs font-semibold">{s.status === 'closed' ? 'geöffnet' : 'seit'} {new Date(s.opened_at).toLocaleString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })} · {s.receipts} Bons</p>
             <p className="mt-2 text-3xl font-black">{formatCurrency(s.total)}</p>
-            {s.status === 'closed' && <p className="text-sm font-bold">Kassenbestand: {formatCurrency(s.cash_balance)}</p>}
+            {s.status === 'closed' && <p className="text-sm font-bold">Kassenbestand: {formatCurrency(s.cash_balance ?? 0)}</p>}
             <p className="gx-muted text-xs">Letzter Bon: {s.last_receipt_at ? time(s.last_receipt_at) : '–'}</p>
           </button>
         ))}
@@ -534,6 +545,17 @@ function AdminOverview({ login, onLogout }: { login: AdminLogin; onLogout: () =>
 function SessionDetail({ s, onBack }: { s: OpenSession; onBack: () => void }) {
   const row = (label: string, value: string, strong = false) => (
     <div className="flex items-baseline justify-between py-1"><span className="gx-muted text-sm">{label}</span><span className={strong ? 'text-lg font-black' : 'font-bold'}>{value}</span></div>
+  );
+  const renderSale = (r: OpenSession['recent'][number]) => (
+    <li key={r.id} className={`gx-panel rounded-2xl p-3 ${r.storno ? 'opacity-60' : ''}`}>
+      <div className="flex items-center gap-2 text-sm">
+        <span className="font-mono font-bold">{time(r.at)}</span>
+        <span className="rounded-full border px-2 text-xs font-bold">{r.payment === 'card' ? 'Karte' : 'Bar'}</span>
+        {r.storno && <span className="text-xs font-bold text-[color:var(--gx-err)]">STORNIERT</span>}
+        <span className="ml-auto font-black">{formatCurrency(r.total)}</span>
+      </div>
+      <p className="gx-muted mt-1 text-xs">{r.items.join(' · ')}{r.employee ? ` — ${r.employee}` : ''}</p>
+    </li>
   );
   return (
     <>
@@ -552,23 +574,19 @@ function SessionDetail({ s, onBack }: { s: OpenSession; onBack: () => void }) {
         {s.storno_gross !== 0 && row('Stornos', formatCurrency(s.storno_gross))}
         <div className="my-2 border-t gx-rule" />
         {row('Anfangsbestand', formatCurrency(s.opening_balance))}
-        {row(s.status === 'closed' ? 'Kassenbestand (nach Abschluss)' : 'Bargeld (rechnerisch)', formatCurrency(s.cash_balance), true)}
+        {s.cash_balance !== null && row(s.status === 'closed' ? 'Kassenbestand (nach Abschluss)' : 'Bargeld (rechnerisch)', formatCurrency(s.cash_balance), true)}
         {row('Bons', String(s.receipts))}
       </div>
       <p className="gx-heading mb-2 text-xs font-bold uppercase tracking-[.12em]">Letzte Verkäufe</p>
       <ul className="space-y-2">
-        {s.recent.map((r) => (
-          <li key={r.id} className={`gx-panel rounded-2xl p-3 ${r.storno ? 'opacity-60' : ''}`}>
-            <div className="flex items-center gap-2 text-sm">
-              <span className="font-mono font-bold">{time(r.at)}</span>
-              <span className="rounded-full border px-2 text-xs font-bold">{r.payment === 'card' ? 'Karte' : 'Bar'}</span>
-              {r.storno && <span className="text-xs font-bold text-[color:var(--gx-err)]">STORNIERT</span>}
-              <span className="ml-auto font-black">{formatCurrency(r.total)}</span>
-            </div>
-            <p className="gx-muted mt-1 text-xs">{r.items.join(' · ')}{r.employee ? ` — ${r.employee}` : ''}</p>
-          </li>
-        ))}
+        {s.recent.slice(0, 3).map(renderSale)}
       </ul>
+      {s.recent.length > 3 && (
+        <details className="mt-2">
+          <summary className="gx-btn min-h-11 cursor-pointer rounded-xl px-4 py-2 text-sm font-bold">Weitere Verkäufe anzeigen ({s.recent.length - 3})</summary>
+          <ul className="mt-2 space-y-2">{s.recent.slice(3).map(renderSale)}</ul>
+        </details>
+      )}
     </>
   );
 }

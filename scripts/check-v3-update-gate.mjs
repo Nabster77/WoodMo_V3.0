@@ -51,3 +51,7 @@ assert.doesNotMatch(viteCfg, /withVersionName/);
 assert.match(app, /data-testid="app-version">V\{APP_VERSION\}/, 'Version klein unter Kasse');
 assert.match(app, /document\.title = `WOODMO Kassen-App Version \$\{APP_VERSION\}`/);
 assert.match(app, /Nach dem Abmelden direkt zur Startseite/, 'Abmelden springt zur Startseite');
+const mobile = readFileSync(new URL('../src/components/Mobile/MobileApp.tsx', import.meta.url), 'utf8');
+assert.match(mobile, /type="date"/, 'Mobile Übersicht: Kalenderfeld');
+assert.match(mobile, /s\.recent\.slice\(0, 3\)/, 'Mobile Übersicht: letzte 3 Verkäufe');
+assert.match(mobile, /<details/, 'Mobile Übersicht: Rest im Aufklappmenü');

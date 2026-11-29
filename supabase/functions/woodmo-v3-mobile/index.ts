@@ -65,6 +65,20 @@ function namedKey(name: string, fallback: string): string {
   return Deno.env.get(fallback) ?? '';
 }
 const round2 = (v: number) => Math.round(v * 100) / 100;
+/** 29.11.: Tagesgrenzen (Europa/Berlin) für die Kalenderauswahl der Mobilen Kassenübersicht. */
+function berlinOffsetMs(ts: number): number {
+  const part = new Intl.DateTimeFormat('en-US', { timeZone: 'Europe/Berlin', timeZoneName: 'longOffset' }).formatToParts(new Date(ts)).find(p => p.type === 'timeZoneName')?.value ?? 'GMT+01:00';
+  const m = /GMT([+-])(\d{1,2}):?(\d{2})?/.exec(part);
+  return m ? (m[1] === '-' ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3] ?? 0)) * 60_000 : 3_600_000;
+}
+function berlinDayRange(date: string): { start: number; end: number } | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
+  const utc = Date.parse(`${date}T00:00:00Z`);
+  if (!Number.isFinite(utc)) return null;
+  const start = utc - berlinOffsetMs(utc - 7_200_000);
+  const next = utc + 86_400_000;
+  return { start, end: next - berlinOffsetMs(next - 7_200_000) - 1 };
+}
 function randomToken(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(32));
   return Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
@@ -385,24 +399,30 @@ Deno.serve(async request => {
     const generation = await currentGeneration(db);
     const { data: sessionRows } = await db.from('pos_cash_sessions').select('id, location, data').eq('booking_generation', generation);
     const allRows = sessionRows ?? [];
-    const open = allRows.filter(row => isOpen(row.data as Record<string, unknown>));
+    const dayRange = typeof payload.date === 'string' ? berlinDayRange(payload.date) : null;
+    const closedAtOf0 = (d: Record<string, unknown>) => Number(d.closedAt ?? d.dailyCloseFinalizedAt ?? 0);
+    const open = dayRange ? [] : allRows.filter(row => isOpen(row.data as Record<string, unknown>));
+    const dayRows = dayRange ? allRows.filter(row => {
+      const d = row.data as Record<string, unknown>;
+      return Number(d.openedAt ?? 0) <= dayRange.end && (isOpen(d) || closedAtOf0(d) + 60_000 >= dayRange.start);
+    }) : [];
     const openLocations = new Set(open.map(row => row.location));
     const closedAtOf = (d: Record<string, unknown>) => Number(d.closedAt ?? d.dailyCloseFinalizedAt ?? 0);
     const latestClosed = new Map<string, (typeof allRows)[number]>();
-    for (const row of allRows) {
+    if (!dayRange) for (const row of allRows) {
       if (isOpen(row.data as Record<string, unknown>) || openLocations.has(row.location)) continue;
       const prev = latestClosed.get(row.location);
       if (!prev || closedAtOf(row.data as Record<string, unknown>) > closedAtOf(prev.data as Record<string, unknown>)) latestClosed.set(row.location, row);
     }
     const result = [];
-    for (const row of [...open, ...latestClosed.values()]) {
+    for (const row of dayRange ? dayRows : [...open, ...latestClosed.values()]) {
       const s = row.data as Record<string, unknown>;
       const isClosedRow = !isOpen(s);
       const closedAt = isClosedRow ? closedAtOf(s) : null;
       const openedAt = Number(s.openedAt ?? 0);
       let txQuery = db.from('pos_transactions').select('data').eq('booking_generation', generation)
-        .eq('location', row.location).gte('timestamp', openedAt);
-      if (closedAt) txQuery = txQuery.lte('timestamp', closedAt + 60_000);
+        .eq('location', row.location).gte('timestamp', dayRange ? Math.max(openedAt, dayRange.start) : openedAt);
+      if (closedAt || dayRange) txQuery = txQuery.lte('timestamp', Math.min(closedAt ? closedAt + 60_000 : Infinity, dayRange ? dayRange.end : Infinity));
       const { data: txRows } = await txQuery.order('timestamp', { ascending: false }).limit(2000);
       const txs = (txRows ?? []).map(t => t.data as Record<string, unknown>)
         .filter(t => !t.cashSessionId || t.cashSessionId === row.id);
@@ -428,7 +448,7 @@ Deno.serve(async request => {
         opening_balance: Number(s.openingBalance ?? 0), logged_in: loggedIn,
         receipts: txs.length, total: round2(total), goods: round2(goods), pfand: round2(pfand),
         cash: round2(cash), card: round2(card), storno_gross: round2(stornoGross),
-        cash_balance: isClosedRow ? round2(Number(s.closingBalance ?? 0) - Number(s.closingWithdrawalAmount ?? 0)) : round2(Number(s.openingBalance ?? 0) + cash + entrySum + stornoCash),
+        cash_balance: isClosedRow ? round2(Number(s.closingBalance ?? 0) - Number(s.closingWithdrawalAmount ?? 0)) : dayRange ? null : round2(Number(s.openingBalance ?? 0) + cash + entrySum + stornoCash),
         last_receipt_at: txs[0] ? Number(txs[0].timestamp) : null,
         recent: txs.slice(0, 40).map(t => ({
           id: t.id, at: Number(t.timestamp), total: Number(t.total ?? 0), payment: t.paymentMethod, employee: t.employeeName ?? null,
