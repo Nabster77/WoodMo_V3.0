@@ -549,6 +549,10 @@ export default function App({ adminStartup = false }: { adminStartup?: boolean }
   // Buchungen und Kassenbestand bleiben, die Abmeldung wird in der Sitzung gespeichert und synchronisiert). Danach darf ein
   // wartendes Update selbst starten. Läuft die App um Mitternacht nicht, wird der Tageswechsel beim nächsten Öffnen erkannt.
   const midnightRef = useRef<() => void>(() => undefined);
+  const idleCheckBusy = useRef(false);
+  const idleSyncAt = useRef(0);
+  const idleBlockedSince = useRef(0);
+  const [idleBlocked, setIdleBlocked] = useState(0);
   midnightRef.current = () => {
     let stored: string | null = null;
     try { stored = localStorage.getItem(DAY_KEY); } catch { /* ignore */ }
@@ -562,6 +566,22 @@ export default function App({ adminStartup = false }: { adminStartup?: boolean }
     if (!pending) return;
     // 29.11.: Nur bei echter Inaktivität (2 Stunden ohne Bedienung; Heartbeat zählt nicht). Sonst später erneut prüfen.
     if (!idleReached(lastActivityAt(), Date.now(), idleThresholdMs(APP_VERSION))) return;
+    // 29.11.: Erst alles Ausstehende übertragen (im Hintergrund, ohne Meldung); die Routine läuft danach von selbst weiter.
+    // Nichts wird gelöscht oder geleert, es gibt keinen Tagesabschluss. Nur bei lang anhaltendem Hindernis erscheint ein klarer Hinweis.
+    if (idleCheckBusy.current) return;
+    idleCheckBusy.current = true;
+    void readPendingOutbox().then((queued) => {
+      if (queued.length > 0) {
+        if (Date.now() - idleSyncAt.current > 60_000) { idleSyncAt.current = Date.now(); void Promise.resolve(syncNow()).catch(() => undefined); }
+        if (!idleBlockedSince.current) idleBlockedSince.current = Date.now();
+        if (Date.now() - idleBlockedSince.current > 5 * 60_000) setIdleBlocked(queued.length);
+        return;
+      }
+      idleBlockedSince.current = 0; setIdleBlocked(0);
+      runIdleRoutine();
+    }).catch(() => undefined).finally(() => { idleCheckBusy.current = false; });
+  };
+  const runIdleRoutine = () => {
     try { localStorage.removeItem(MIDNIGHT_PENDING_KEY); localStorage.setItem(MIDNIGHT_KEY, String(Date.now())); } catch { /* ignore */ }
     if (pairSessionId) void callMobileAsTablet('pair_revoke', { session_id: pairSessionId }).catch(() => undefined);
     if (currentStaff) {
@@ -1957,6 +1977,11 @@ export default function App({ adminStartup = false }: { adminStartup?: boolean }
           if (updatePhase === 'folder') setUpdatePhase('prepared');
         }} />}
       <InstallPrompt />
+      {idleBlocked > 0 && (
+        <div role="alert" data-no-activity className="fixed bottom-2 left-1/2 z-[60] max-w-md -translate-x-1/2 rounded-xl border border-red-500/70 bg-red-950/95 px-4 py-2 text-center text-sm font-bold text-red-100 shadow-xl">
+          {idleBlocked} Buchung(en) noch nicht übertragen – Abmeldung und Update warten. Bitte Verbindung prüfen; nichts geht verloren.
+        </div>
+      )}
       {isTestBuild(APP_VERSION) && <IdleTestPanel onSimulate={() => midnightRef.current()} />}
       {updatedTo && (
         <div role="dialog" aria-modal="true" className="fixed inset-0 z-[70] flex items-center justify-center bg-black/60 p-4">

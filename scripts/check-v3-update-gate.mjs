@@ -70,3 +70,5 @@ assert.match(mobile, /window\.close\(\)/);
 assert.match(app, /noteActivityAt\(result\.phone_active_at\)/, 'Handy-Bedienung zählt am Tablet');
 assert.match(mobile, /active_ago_ms/, 'Handy meldet seine Bedienung');
 assert.match(readFileSync(new URL('../src/components/Mobile/HandyKasse.tsx', import.meta.url), 'utf8'), /\[5, 10, 20, 50, 100\]\.map/, 'Handykasse: Schnellauswahl Gegeben ohne freies Feld');
+assert.match(app, /readPendingOutbox\(\)\.then\(\(queued\) =>[\s\S]{0,700}runIdleRoutine\(\)/, 'Abmeldung/Update erst nach leerer Warteschlange');
+assert.doesNotMatch(app.slice(app.indexOf('const runIdleRoutine'), app.indexOf('// Echte Bedienung')), /clearOutbox|closeDay|dailyClose|finalizeDaily/i, 'Routine: kein Tagesabschluss, keine Warteschlange leeren');
