@@ -45,7 +45,12 @@ export function unpairPhoneOnClose(token: string): void {
 let lastTabletJwt: string | null = null;
 
 /** Beim Schließen der Kassen-App: Kopplungen dieser Kasse beenden. keepalive lässt die Anfrage das Schließen überleben. */
+let keepForUpdateReload = false;
+/** 29.11.: Neuladen wegen eines Updates ist kein Schließen der Kasse – die Handy-Kopplungen bleiben dann bestehen. */
+export function keepPairingsForReload(keep: boolean): void { keepForUpdateReload = keep; }
+
 export function revokePairingsOnClose(sessionId: string): void {
+  if (keepForUpdateReload) return;
   const url = import.meta.env.VITE_SUPABASE_URL;
   const key = import.meta.env.VITE_SUPABASE_ANON_KEY;
   if (!url || !key || !lastTabletJwt) return;

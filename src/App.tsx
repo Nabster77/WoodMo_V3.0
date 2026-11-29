@@ -65,7 +65,7 @@ import { installStyledAlert } from '@/lib/styledAlert';
 import { MIDNIGHT_PENDING_KEY, idleReached, idleThresholdMs, isTestBuild, lastActivityAt, markActivity, noteActivityAt } from '@/lib/idleGuard';
 import { withUpdateTimeout, autoUpdateAllowed, dayChanged, DAY_KEY, MIDNIGHT_KEY, midnightActive } from '@/lib/updateGate';
 import { PhonePairDialog } from '@/components/POS/PhonePairDialog';
-import { callMobileAsTablet, revokePairingsOnClose } from '@/lib/mobileApi';
+import { callMobileAsTablet, keepPairingsForReload, revokePairingsOnClose } from '@/lib/mobileApi';
 import { installFullscreenToggle } from '@/lib/fullscreenToggle';
 import { serveFileTransfers } from '@/lib/fileTransfer';
 import { DIAG_EVENT, diagnosticsTick, getDeviceId, getDiagMode, installDiagErrorCapture, type DiagCommand, type DiagContext, type DiagHandlers } from '@/lib/diagnostics';
@@ -742,12 +742,14 @@ export default function App({ adminStartup = false }: { adminStartup?: boolean }
           syncedCashDigest.current = null;
           throw new Error('Der Kassenstand hat sich seit dem Abgleich geändert. Bitte erneut synchronisieren.');
         }
+        keepPairingsForReload(true); // Update-Neuladen beendet die Handy-Kopplung nicht
         await activatePublishedUpdate(candidate);
       })(), 180_000, 'Die Aktivierung');
       setInitialSetupPending(false);
       setUpdatePhase('reload');
       window.location.reload();
     } catch (error) {
+      keepPairingsForReload(false);
       setUpdateError(readableSyncError(error));
       setUpdatePhase(syncedCashDigest.current ? 'synced' : 'sync-error');
     } finally {

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, Loader2, LogOut, MapPin, Minus, Plus, Recycle, RefreshCw, RotateCcw, ShieldCheck, WifiOff } from 'lucide-react';
-import { callMobile, MobileApiError, newMobileReceiptId, unpairPhoneOnClose } from '@/lib/mobileApi';
+import { callMobile, MobileApiError, newMobileReceiptId } from '@/lib/mobileApi';
 import { formatCurrency } from '@/lib/format';
 import { APP_VERSION } from '@/lib/appVersion';
 import { listenForWindowClose } from '@/lib/windowSync';
@@ -20,11 +20,19 @@ const ADMIN_KEY = 'woodmo_mobile_admin';
 const VIEW_KEY = 'woodmo_mobile_view';
 type PhoneView = 'retoure' | 'kasse';
 
+/** 29.11.: Die Handy-Kopplung bleibt auch nach Sperrbildschirm, App-Wechsel oder neu gestartetem Browser erhalten (zusätzlich in localStorage). Admin-Zugang bleibt nur im Tab. */
+const durable = (key: string) => key === PFAND_KEY || key === VIEW_KEY;
 function loadSession<T>(key: string): T | null {
-  try { const raw = sessionStorage.getItem(key); return raw ? JSON.parse(raw) as T : null; } catch { return null; }
+  try {
+    const raw = sessionStorage.getItem(key) ?? (durable(key) ? localStorage.getItem(key) : null);
+    return raw ? JSON.parse(raw) as T : null;
+  } catch { return null; }
 }
 function saveSession(key: string, value: unknown) {
-  try { if (value === null) sessionStorage.removeItem(key); else sessionStorage.setItem(key, JSON.stringify(value)); } catch { /* privater Modus */ }
+  try {
+    if (value === null) { sessionStorage.removeItem(key); if (durable(key)) localStorage.removeItem(key); }
+    else { const text = JSON.stringify(value); sessionStorage.setItem(key, text); if (durable(key)) localStorage.setItem(key, text); }
+  } catch { /* privater Modus */ }
 }
 const time = (ms: number) => new Date(ms).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
@@ -87,7 +95,8 @@ export function MobileApp() {
     return (
       <div className="gx-panel mx-auto mt-10 max-w-sm rounded-3xl p-6 text-center">
         <p className="text-xl font-extrabold">Update läuft</p>
-        <p className="gx-muted mt-2 text-sm">Die Kassen-App wird aktualisiert. Dieses Fenster kann geschlossen werden. Danach bei Bedarf neu koppeln.</p>
+        <p className="gx-muted mt-2 text-sm">Die Kassen-App wird aktualisiert. Dieses Fenster kann geschlossen werden. Eine Handy-Kopplung bleibt bestehen.</p>
+        <button type="button" onClick={() => setClosedForUpdate(false)} className="gx-btn mt-4 min-h-12 w-full rounded-xl font-bold">Fenster weiter verwenden</button>
       </div>
     );
   }
@@ -216,12 +225,7 @@ function PfandBooking({ pairing, onEnd }: { pairing: PfandPairing; onEnd: () => 
     window.addEventListener('online', on); window.addEventListener('offline', off);
     return () => { window.removeEventListener('online', on); window.removeEventListener('offline', off); };
   }, []);
-  // Browser/Tab wird wirklich geschlossen (nicht nur Bildschirmsperre): Kopplung beenden, Handy muss neu koppeln.
-  useEffect(() => {
-    const onHide = (event: PageTransitionEvent) => { if (!event.persisted) { unpairPhoneOnClose(pairing.token); saveSession(PFAND_KEY, null); } };
-    window.addEventListener('pagehide', onHide);
-    return () => window.removeEventListener('pagehide', onHide);
-  }, [pairing.token]);
+  // 29.11.: Kein Beenden beim Schließen/Sperren/App-Wechsel: die Kopplung endet nur durch „Kopplung aufheben“, Kassenschluss, Ablauf oder Verlust der Sitzung.
   // Kopplung regelmäßig prüfen: endet sie (Tagesabschluss, „Kopplung beenden“), wird nicht mehr gebucht.
   // 29.11.: Bedienung am Handy merken und mit dem Statuskontakt melden (zählt am Tablet als Aktivität).
   const lastTouch = useRef(0);
