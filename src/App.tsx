@@ -1265,7 +1265,6 @@ export default function App({ adminStartup = false }: { adminStartup?: boolean }
                   title={`Angemeldeter Mitarbeiter: ${currentStaff.name}`}
                 >
                   <UserRound className="h-4 w-4 shrink-0 text-sky-300" aria-hidden="true" />
-                  <span className="hidden min-[1200px]:inline text-sky-300">Mitarbeiter:</span>
                   <span className="min-w-0 truncate">{currentStaff.name}</span>
                 </span>
               )}
