@@ -227,6 +227,9 @@ button:not(:disabled):not(.woodmo-flat):not(.woodmo-tile-3d):is([class^="bg-"], 
 .gx-btn-test:not(:disabled):hover { background: var(--gx-test-bg); filter: brightness(1.1); }
 .gx-btn-ok { background: var(--gx-ok-bg); color: var(--gx-ok); border-color: var(--gx-ok); }
 .gx-btn-ok:not(:disabled):hover { background: var(--gx-ok-bg); filter: brightness(1.1); }
+/* 29.11.: gemeinsamer SCHUSS-Knopf (Handykasse und Hauptkasse): gx-btn-3D in Blau */
+.gx-btn-shot { background: #2563eb; color: #fff; border-color: #60a5fa; }
+.gx-btn-shot:not(:disabled):hover { background: #2563eb; filter: brightness(1.1); }
 .gx-btn-danger { background: var(--gx-err-bg); color: var(--gx-err); border-color: var(--gx-err); }
 .gx-btn-danger:not(:disabled):hover { background: var(--gx-err-bg); filter: brightness(1.1); }
 .gx-btn-pri { background: var(--gx-pri); color: var(--gx-pri-text); border-color: transparent; box-shadow: inset 0 1px 0 rgba(255,255,255,.4), 0 3px 0 var(--gx-pri-foot), 0 6px 10px var(--gx-shadow); }

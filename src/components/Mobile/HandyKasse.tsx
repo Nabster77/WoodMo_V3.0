@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, ChevronDown, ChevronUp, ShoppingCart, Loader2, Minus, Plus, RefreshCw, Search, Star, Trash2, Wine, X } from 'lucide-react';
+import { ShotButton } from '@/components/ShotButton';
+import { ArrowLeft, ArrowRight, ChevronDown, ChevronUp, ShoppingCart, Loader2, Minus, Plus, RefreshCw, Search, Star, Trash2, X } from 'lucide-react';
 import { callMobile, MobileApiError, newMobileReceiptId } from '@/lib/mobileApi';
 import { formatCurrency } from '@/lib/format';
 import { SwipeConfirm } from './SwipeConfirm';
@@ -261,7 +262,7 @@ export function HandyKasse({ pairing, ended, online, setOnline, onEnded, setBusy
                   <button type="button" aria-label="Position löschen" onClick={() => remove(index)} className="flex h-9 w-9 items-center justify-center rounded-lg text-[color:var(--gx-err)]"><Trash2 className="h-4 w-4" /></button>
                 </div>
                 {product?.hasShot && (
-                  <button type="button" onClick={() => setShotLine(index)} className="gx-btn mt-1 flex min-h-7 items-center gap-1 rounded-lg px-2 text-xs font-bold"><Wine className="h-3.5 w-3.5" /> Schuss</button>
+                  <div className="mt-1"><ShotButton onClick={() => setShotLine(index)} label="Schuss wählen" /></div>
                 )}
               </li>
             );

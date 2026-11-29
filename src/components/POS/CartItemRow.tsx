@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { CartItem, Location } from '@/types';
 import { formatCurrency } from '@/lib/format';
 import { Minus, Plus, Trash2, Recycle } from 'lucide-react';
+import { ShotButton } from '@/components/ShotButton';
 import { SpiritBadge } from './ProductTile';
 import { spiritColor } from '@/lib/spiritColors';
 import { shotSummary } from '@/lib/shotCombine';
@@ -63,10 +64,7 @@ export function CartItemRow({ item, onInc, onDec, onRemove, onSetQuantity, onEdi
       {/* SCHUSS mittig in der Zeile, passt sich der Breite an. */}
       <div className="flex min-w-0 flex-1 justify-center">
         {onEditShot && !item.isPfandRetoure && (
-          <button type="button" onClick={onEditShot} aria-label={item.shot ? `${item.product.name}: SCHUSS ändern` : `${item.product.name}: SCHUSS hinzufügen`}
-            className="flex h-[clamp(2rem,9cqw,2.75rem)] items-center rounded-lg bg-blue-600 px-[clamp(6px,2.2cqw,16px)] text-[clamp(10px,3.4cqw,14px)] font-bold text-white hover:bg-blue-700 active:scale-[0.97]">
-            {item.shot && item.shot.id !== 'none' ? 'SCHUSS ✎' : '+ SCHUSS'}
-          </button>
+          <ShotButton size="md" onClick={onEditShot} label={item.shot ? `${item.product.name}: SCHUSS ändern` : `${item.product.name}: SCHUSS hinzufügen`} />
         )}
       </div>
       <div className="flex shrink-0 items-center gap-0.5">

@@ -58,7 +58,7 @@ assert.match(pos, /favoriteEdit && favoriteEditShown\s*\?/, 'abgewählte bleiben
 assert.match(pos, /setFavoriteEditShown\(null\);/, 'Fertig: abgewählte verschwinden');
 // Warenkorb: SCHUSS zwischen Name und Menge, Details aufklappbar, Gesamt immer sichtbar.
 const cartRow = readFileSync('src/components/POS/CartItemRow.tsx', 'utf8');
-assert.ok(cartRow.indexOf("'SCHUSS ✎' : '+ SCHUSS'") < cartRow.indexOf('Menge verringern'), 'SCHUSS vor der Mengeneingabe');
+assert.ok(cartRow.indexOf('<ShotButton') < cartRow.indexOf('Menge verringern'), 'SCHUSS vor der Mengeneingabe');
 const summary = readFileSync('src/components/POS/CartSummary.tsx', 'utf8');
 assert.match(summary, /const DETAILS_KEY = 'pos_cart_details_open';/);
 assert.match(summary, /\{detailsOpen && <>/);
