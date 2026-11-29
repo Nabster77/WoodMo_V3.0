@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Loader2, ReceiptText, Recycle, Smartphone, Unlink, X } from 'lucide-react';
+import { Loader2, Smartphone, Unlink, X } from 'lucide-react';
 import type { CashSession, StaffUser } from '@/types';
 import { callMobileAsTablet, mobileLink } from '@/lib/mobileApi';
 import { formatCurrency } from '@/lib/format';
@@ -21,8 +21,8 @@ interface Pairing { id?: string; staff_name: string; claimed_at: string | null; 
 /** 27.11.: Handy für Pfand-Retouren an die offene Kasse koppeln. Bucht nur über die Cloud-Prüfung. */
 export function PhonePairDialog({ session, staff, pfandAmount, onClose, onPairedChange, onPaired }: Props) {
   const [code, setCode] = useState<{ code: string; expiresAt: number } | null>(null);
-  /** 28.11.: Ansicht, in der das Handy startet. Danach schaltet das Handy selbst zwischen beiden um. */
-  const [start, setStart] = useState<'retoure' | 'kasse'>('retoure');
+  /** 29.11.: Ein Knopf. Das Handy startet in der Handykasse und schaltet selbst zum Retoure-Modus um. */
+  const start = 'kasse' as const;
   const [pairings, setPairings] = useState<Pairing[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -49,8 +49,7 @@ export function PhonePairDialog({ session, staff, pfandAmount, onClose, onPaired
     return () => { window.clearInterval(timer); window.clearInterval(tick); };
   }, [refresh]);
 
-  async function create(next?: 'retoure' | 'kasse') {
-    if (next) setStart(next);
+  async function create() {
     setBusy(true); setError(null);
     try {
       const result = await callMobileAsTablet<{ code: string; expires_at: number }>('pair_create', {
@@ -82,10 +81,10 @@ export function PhonePairDialog({ session, staff, pfandAmount, onClose, onPaired
           <h2 className="text-xl font-bold">Handykopplung</h2>
           <button type="button" aria-label="Schließen" onClick={onClose} className="ml-auto flex h-10 w-10 items-center justify-center rounded-xl"><X className="h-5 w-5" /></button>
         </div>
-        <p className="mb-3 text-sm">Das Handy bucht in diese Kasse: <strong>{session.location}</strong>, Mitarbeiter {staff.name}. Am Handy kann jederzeit zwischen <strong>Retoure-Modus</strong> (Pfand {formatCurrency(pfandAmount)} je Stück) und <strong>Handykasse</strong> gewechselt werden. Dieselbe Kopplung, dieselbe Kassensitzung.</p>
+        <p className="mb-3 text-sm">Das Handy bucht in diese Kasse: <strong>{session.location}</strong>, Mitarbeiter {staff.name}. Am Handy kann jederzeit zwischen <strong>Handykasse</strong> und <strong>Retoure-Modus</strong> (Pfand {formatCurrency(pfandAmount)} je Stück) gewechselt werden. Dieselbe Kopplung, dieselbe Kassensitzung.</p>
         {code && secondsLeft > 0 ? (
           <div className="mb-3 rounded-2xl border p-4 text-center">
-            <p className="mb-2 text-sm font-bold">{start === 'kasse' ? 'Handykasse' : 'Retoure-Modus'} – mit der Handy-Kamera scannen:</p>
+            <p className="mb-2 text-sm font-bold">Mit der Handy-Kamera scannen:</p>
             <QrCode text={mobileLink('pfand', code.code, start)} size={220} />
             <p className="mt-3 text-xs font-bold">Kein zweites Gerät zum Scannen? Direkt auf diesem Handy:</p>
             <a href={mobileLink('pfand', code.code, start)} target="_blank" rel="noopener noreferrer" className="bg-slate-900 mt-2 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl px-3 text-base font-bold underline">
@@ -104,12 +103,9 @@ export function PhonePairDialog({ session, staff, pfandAmount, onClose, onPaired
             </button>
           </div>
         ) : (
-          <div className="mb-3 grid grid-cols-1 gap-2">
-            <button type="button" disabled={busy} onClick={() => void create('retoure')} className="bg-slate-900 flex min-h-16 w-full items-center justify-center gap-2 rounded-xl text-base font-bold">
-              {busy ? <Loader2 className="h-5 w-5 animate-spin" /> : <Recycle className="h-5 w-5" />} Retoure-Modus
-            </button>
-            <button type="button" disabled={busy} onClick={() => void create('kasse')} className="bg-slate-900 flex min-h-16 w-full items-center justify-center gap-2 rounded-xl text-base font-bold">
-              {busy ? <Loader2 className="h-5 w-5 animate-spin" /> : <ReceiptText className="h-5 w-5" />} Handykasse
+          <div className="mb-3">
+            <button type="button" disabled={busy} onClick={() => void create()} className="bg-slate-900 flex min-h-16 w-full items-center justify-center gap-2 rounded-xl text-base font-bold">
+              {busy ? <Loader2 className="h-5 w-5 animate-spin" /> : <Smartphone className="h-5 w-5" />} Handy koppeln
             </button>
           </div>
         )}
