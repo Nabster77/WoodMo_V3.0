@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { CheckCircle2, AlertTriangle, Loader2, RefreshCw, X } from 'lucide-react';
 import type { SyncResult } from '@/hooks/useCloudSync';
+import { useSyncProgress, syncProgressText } from '@/hooks/useSyncProgress';
 
 type Status = 'syncing' | 'success' | 'error';
 
@@ -15,6 +16,7 @@ export function SyncDialog({ syncNow, onRecoverCashConflict, onClose }: Props) {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [recovering, setRecovering] = useState(false);
   const [secondsLeft, setSecondsLeft] = useState(3);
+  const progress = useSyncProgress(status === 'syncing');
 
   function applyResult(result: SyncResult) {
     setStatus(result.ok ? 'success' : 'error');
@@ -69,7 +71,10 @@ export function SyncDialog({ syncNow, onRecoverCashConflict, onClose }: Props) {
         {status === 'syncing' && (
           <div className="flex items-center gap-3">
             <Loader2 className="h-5 w-5 animate-spin text-blue-600 dark:text-blue-400" />
-            <p className="text-sm text-gray-600 dark:text-gray-300">Synchronisiere Daten…</p>
+            <div className="min-w-0 flex-1">
+              <p className="text-sm text-gray-600 dark:text-gray-300">Synchronisiere Daten…</p>
+              <p className="text-xs tabular-nums text-gray-500 dark:text-gray-400">{syncProgressText(progress)} Bitte warten, die App arbeitet.</p>
+            </div>
           </div>
         )}
 
