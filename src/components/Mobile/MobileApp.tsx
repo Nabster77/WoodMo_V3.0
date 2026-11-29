@@ -411,11 +411,28 @@ const STALE_MS = 45_000;
 
 function AdminMobile() {
   const [login, setLogin] = useState<AdminLogin | null>(() => loadSession<AdminLogin>(ADMIN_KEY));
+  const [ended, setEnded] = useState(false);
   const logout = () => {
     if (login) void callMobile('admin_logout', { token: login.token }).catch(() => undefined);
     saveSession(ADMIN_KEY, null); setLogin(null);
   };
-  return login ? <AdminOverview login={login} onLogout={logout} /> : <AdminLoginForm onLogin={(l) => { saveSession(ADMIN_KEY, l); setLogin(l); }} />;
+  // 29.11.: „Beenden“ meldet die Administrator-Sitzung am Server ab, leert die Anmeldung hier und versucht das Fenster zu schließen.
+  // Erlaubt der Browser das nicht, bleibt eine neutrale Abschlussseite. Hauptkasse und Buchungen werden nie berührt (nur lesende Ansicht).
+  const end = () => {
+    logout();
+    setEnded(true);
+    try { window.close(); } catch { /* Browser erlaubt es nicht: Abschlussseite bleibt */ }
+  };
+  if (ended) {
+    return (
+      <div className="gx-panel mx-auto mt-10 max-w-sm rounded-3xl p-6 text-center" data-testid="mobile-ended">
+        <p className="text-xl font-extrabold">Sitzung beendet</p>
+        <p className="gx-muted mt-2 text-sm">Die Übersicht ist geschlossen. Sie können dieses Fenster jetzt schließen.</p>
+        <button type="button" onClick={() => setEnded(false)} className="gx-btn mt-4 min-h-11 rounded-xl px-4 text-sm font-bold">Erneut anmelden</button>
+      </div>
+    );
+  }
+  return login ? <AdminOverview login={login} onLogout={logout} onEnd={end} /> : <AdminLoginForm onLogin={(l) => { saveSession(ADMIN_KEY, l); setLogin(l); }} />;
 }
 
 function AdminLoginForm({ onLogin }: { onLogin: (l: AdminLogin) => void }) {
@@ -469,7 +486,7 @@ function AdminLoginForm({ onLogin }: { onLogin: (l: AdminLogin) => void }) {
   );
 }
 
-function AdminOverview({ login, onLogout }: { login: AdminLogin; onLogout: () => void }) {
+function AdminOverview({ login, onLogout, onEnd }: { login: AdminLogin; onLogout: () => void; onEnd: () => void }) {
   const [sessions, setSessions] = useState<OpenSession[] | null>(null);
   const [fetchedAt, setFetchedAt] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -505,7 +522,7 @@ function AdminOverview({ login, onLogout }: { login: AdminLogin; onLogout: () =>
 
   return (
     <>
-      <Header title={current ? current.location : 'Offene Kassen'} sub={`${login.name} · nur lesen`} onLogout={onLogout} />
+      <Header title={current ? current.location : 'Offene Kassen'} sub={`${login.name} · nur lesen`} onLogout={onEnd} />
       <div className={`mb-3 flex items-center gap-2 rounded-xl px-3 py-2 text-sm font-bold ${stale ? 'border border-[color:var(--gx-warn)] text-[color:var(--gx-warn)]' : 'gx-muted'}`}>
         {stale ? <WifiOff className="h-4 w-4" /> : <RefreshCw className={`h-4 w-4 ${busy ? 'animate-spin' : ''}`} />}
         {fetchedAt ? `Stand ${time(fetchedAt)}${stale ? ' – VERALTET, keine aktuelle Verbindung' : ''}` : 'Lädt …'}

@@ -55,3 +55,15 @@ const mobile = readFileSync(new URL('../src/components/Mobile/MobileApp.tsx', im
 assert.match(mobile, /type="date"/, 'Mobile Übersicht: Kalenderfeld');
 assert.match(mobile, /s\.recent\.slice\(0, 3\)/, 'Mobile Übersicht: letzte 3 Verkäufe');
 assert.match(mobile, /<details/, 'Mobile Übersicht: Rest im Aufklappmenü');
+const idle = await import('../src/lib/idleGuard.ts');
+assert.equal(idle.idleReached(0, 2 * 3600_000, idle.IDLE_MS), true, 'exakt 2 h = inaktiv');
+assert.equal(idle.idleReached(0, 2 * 3600_000 - 1, idle.IDLE_MS), false, 'knapp unter 2 h = aktiv');
+assert.equal(idle.idleReached(1000, 500, idle.IDLE_MS), false, 'Uhr rückwärts: nie inaktiv');
+assert.equal(idle.isTestBuild('3.46-test-x'), true); assert.equal(idle.isTestBuild('3.43'), false);
+assert.equal(idle.idleThresholdMs('3.43'), idle.IDLE_MS, 'Live: immer 2 Stunden');
+assert.match(app, /idleReached\(lastActivityAt\(\)/, 'Mitternacht nur bei echter Inaktivität');
+assert.match(app, /isTestBuild\(APP_VERSION\) && <IdleTestPanel/, 'Testschalter nur im Testserver');
+assert.match(app, /Update erfolgreich durchgeführt/);
+assert.doesNotMatch(app.slice(app.indexOf("'pair_heartbeat'"), app.indexOf("'pair_heartbeat'") + 300), /markActivity/, 'Heartbeat zählt nicht als Bedienung');
+assert.match(mobile, /data-testid="mobile-ended"/, 'Beenden: neutrale Abschlussseite');
+assert.match(mobile, /window\.close\(\)/);

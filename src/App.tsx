@@ -32,6 +32,7 @@ import { pfandCloudMatches } from '@/lib/pfandValidation';
 import type { PfandSettings } from '@/types';
 import type { Location, StaffUser } from '@/types';
 import { POSScreen } from '@/components/POS/POSScreen';
+import { IdleTestPanel } from '@/components/IdleTestPanel';
 import { WoodmoHome } from '@/components/WoodmoHome';
 import { WoodmoBrand } from '@/components/WoodmoBrand';
 import { AdminScreen } from '@/components/Admin/AdminScreen';
@@ -60,6 +61,7 @@ import { RestoreProgressOverlay } from '@/components/RestoreProgressOverlay';
 import { runResetSafetyChecks, type ResetSafetyResult } from '@/lib/resetSafetyChecklist';
 import { installKeyboardOnTap } from '@/lib/keyboardOnTap';
 import { installStyledAlert } from '@/lib/styledAlert';
+import { IDLE_TEST_KEY, MIDNIGHT_PENDING_KEY, idleReached, idleThresholdMs, isTestBuild, lastActivityAt, markActivity } from '@/lib/idleGuard';
 import { withUpdateTimeout, autoUpdateAllowed, dayChanged, DAY_KEY, MIDNIGHT_KEY, midnightActive } from '@/lib/updateGate';
 import { PhonePairDialog } from '@/components/POS/PhonePairDialog';
 import { callMobileAsTablet, revokePairingsOnClose } from '@/lib/mobileApi';
@@ -551,10 +553,17 @@ export default function App({ adminStartup = false }: { adminStartup?: boolean }
     let stored: string | null = null;
     try { stored = localStorage.getItem(DAY_KEY); } catch { /* ignore */ }
     const { changed, today } = dayChanged(stored, Date.now());
-    if (stored === today) return;
-    try { localStorage.setItem(DAY_KEY, today); } catch { /* ignore */ }
-    if (!changed) return;
-    try { localStorage.setItem(MIDNIGHT_KEY, String(Date.now())); } catch { /* ignore */ }
+    if (stored !== today) {
+      try { localStorage.setItem(DAY_KEY, today); } catch { /* ignore */ }
+      if (changed) { try { localStorage.setItem(MIDNIGHT_PENDING_KEY, '1'); } catch { /* ignore */ } }
+    }
+    let pending = false;
+    try { pending = localStorage.getItem(MIDNIGHT_PENDING_KEY) === '1'; } catch { /* ignore */ }
+    if (!pending) return;
+    // 29.11.: Nur bei echter Inaktivität (2 Stunden ohne Bedienung; Heartbeat zählt nicht). Sonst später erneut prüfen.
+    if (!idleReached(lastActivityAt(), Date.now(), idleThresholdMs(APP_VERSION))) return;
+    try { localStorage.removeItem(MIDNIGHT_PENDING_KEY); localStorage.setItem(MIDNIGHT_KEY, String(Date.now())); } catch { /* ignore */ }
+    if (pairSessionId) void callMobileAsTablet('pair_revoke', { session_id: pairSessionId }).catch(() => undefined);
     if (currentStaff) {
       recordStaff('logout', currentStaff);
       setCurrentStaff(null);
@@ -567,6 +576,25 @@ export default function App({ adminStartup = false }: { adminStartup?: boolean }
     }
     void checkForUpdate(true).then(() => setReminderTick((n) => n + 1)).catch(() => undefined);
   };
+  // Echte Bedienung merken (Testschalter selbst zählt nicht).
+  useEffect(() => {
+    const onUse = (event: Event) => {
+      if ((event.target as Element | null)?.closest?.('[data-no-activity]')) return;
+      markActivity();
+    };
+    const events = ['pointerdown', 'keydown', 'touchstart', 'wheel'] as const;
+    events.forEach((name) => window.addEventListener(name, onUse, { passive: true, capture: true }));
+    return () => events.forEach((name) => window.removeEventListener(name, onUse, { capture: true }));
+  }, []);
+  // Update-Erfolgsmeldung beim ersten Start nach einem Versionswechsel.
+  const [updatedTo, setUpdatedTo] = useState<string | null>(null);
+  useEffect(() => {
+    try {
+      const seen = localStorage.getItem('woodmo_seen_version_v1');
+      if (seen && seen !== APP_VERSION) setUpdatedTo(APP_VERSION);
+      localStorage.setItem('woodmo_seen_version_v1', APP_VERSION);
+    } catch { /* ignore */ }
+  }, []);
   useEffect(() => {
     midnightRef.current();
     const timer = window.setInterval(() => midnightRef.current(), 10_000);
@@ -1929,6 +1957,16 @@ export default function App({ adminStartup = false }: { adminStartup?: boolean }
           if (updatePhase === 'folder') setUpdatePhase('prepared');
         }} />}
       <InstallPrompt />
+      {isTestBuild(APP_VERSION) && <IdleTestPanel onSimulate={() => midnightRef.current()} />}
+      {updatedTo && (
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-[70] flex items-center justify-center bg-black/60 p-4">
+          <div className="w-full max-w-sm rounded-2xl bg-white p-5 text-center shadow-2xl dark:bg-gray-800">
+            <p className="text-lg font-extrabold text-gray-900 dark:text-gray-100">Update erfolgreich durchgeführt.</p>
+            <p className="mt-1 text-sm text-gray-600 dark:text-gray-300">Die App läuft jetzt mit Version {updatedTo}.</p>
+            <button type="button" autoFocus onClick={() => setUpdatedTo(null)} className="mt-4 w-full rounded-xl bg-green-600 px-4 py-3 font-bold text-white">OK</button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
