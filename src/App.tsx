@@ -32,6 +32,7 @@ import { pfandCloudMatches } from '@/lib/pfandValidation';
 import type { PfandSettings } from '@/types';
 import type { Location, StaffUser } from '@/types';
 import { POSScreen } from '@/components/POS/POSScreen';
+import { closeOtherWindows, listenForWindowClose } from '@/lib/windowSync';
 import { IdleTestPanel } from '@/components/IdleTestPanel';
 import { WoodmoHome } from '@/components/WoodmoHome';
 import { WoodmoBrand } from '@/components/WoodmoBrand';
@@ -606,6 +607,14 @@ export default function App({ adminStartup = false }: { adminStartup?: boolean }
     events.forEach((name) => window.addEventListener(name, onUse, { passive: true, capture: true }));
     return () => events.forEach((name) => window.removeEventListener(name, onUse, { capture: true }));
   }, []);
+  // Ein anderes Fenster aktualisiert gerade: dieses Fenster (ohne angemeldeten Mitarbeiter) beendet sich.
+  const staffRef = useRef(currentStaff);
+  staffRef.current = currentStaff;
+  const [closingForUpdate, setClosingForUpdate] = useState(false);
+  useEffect(() => listenForWindowClose(() => !!staffRef.current, () => {
+    setClosingForUpdate(true);
+    try { window.close(); } catch { /* Overlay bleibt */ }
+  }), []);
   // Update-Erfolgsmeldung beim ersten Start nach einem Versionswechsel.
   const [updatedTo, setUpdatedTo] = useState<string | null>(null);
   useEffect(() => {
@@ -655,6 +664,8 @@ export default function App({ adminStartup = false }: { adminStartup?: boolean }
     try {
       if (!supabase || testMode) throw new Error('Der Cloud-Abgleich für das Update benötigt den aktiven Modus.');
       await withUpdateTimeout((async () => {
+        // 29.11.: Andere WOODMO-Fenster dieses Geräts beenden (nur wenn niemand dort angemeldet ist), damit die neue Version aktiv werden kann.
+        if ((await closeOtherWindows()).busy) throw new Error('In einem anderen WOODMO-Fenster auf diesem Gerät ist noch ein Mitarbeiter angemeldet. Bitte dort abmelden; das Update läuft dann weiter.');
         await requireRegistersClosed();
         await checkStartupData();
         await preparePublishedUpdate(candidate);
@@ -1983,6 +1994,12 @@ export default function App({ adminStartup = false }: { adminStartup?: boolean }
         </div>
       )}
       {isTestBuild(APP_VERSION) && <IdleTestPanel onSimulate={() => midnightRef.current()} />}
+      {closingForUpdate && (
+        <div role="alert" className="fixed inset-0 z-[80] flex items-center justify-center bg-gray-950 p-6 text-center text-white">
+          <div><p className="text-xl font-extrabold">Update läuft in einem anderen WOODMO-Fenster.</p>
+            <p className="mt-2 text-sm text-gray-300">Dieses Fenster kann geschlossen werden. Alle Buchungen bleiben erhalten.</p></div>
+        </div>
+      )}
       {updatedTo && (
         <div role="dialog" aria-modal="true" className="fixed inset-0 z-[70] flex items-center justify-center bg-black/60 p-4">
           <div className="w-full max-w-sm rounded-2xl bg-white p-5 text-center shadow-2xl dark:bg-gray-800">

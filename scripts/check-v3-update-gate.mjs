@@ -72,3 +72,19 @@ assert.match(mobile, /active_ago_ms/, 'Handy meldet seine Bedienung');
 assert.match(readFileSync(new URL('../src/components/Mobile/HandyKasse.tsx', import.meta.url), 'utf8'), /\[5, 10, 20, 50, 100\]\.map/, 'Handykasse: Schnellauswahl Gegeben ohne freies Feld');
 assert.match(app, /readPendingOutbox\(\)\.then\(\(queued\) =>[\s\S]{0,700}runIdleRoutine\(\)/, 'Abmeldung/Update erst nach leerer Warteschlange');
 assert.doesNotMatch(app.slice(app.indexOf('const runIdleRoutine'), app.indexOf('// Echte Bedienung')), /clearOutbox|closeDay|dailyClose|finalizeDaily/i, 'Routine: kein Tagesabschluss, keine Warteschlange leeren');
+const win = await import('../src/lib/windowSync.ts');
+const otherWin = await import('../src/lib/windowSync.ts?anderes-fenster');
+assert.equal(typeof win.closeOtherWindows, 'function');
+{
+  // Zwei „Fenster“: B (frei) wird geschlossen, C (angemeldet) meldet busy.
+  let closedB = false;
+  const offB = otherWin.listenForWindowClose(() => false, () => { closedB = true; });
+  const offC = otherWin.listenForWindowClose(() => true, () => { throw new Error('angemeldetes Fenster darf nicht geschlossen werden'); });
+  const result = await win.closeOtherWindows(300);
+  assert.equal(closedB, true, 'freies Fenster wird beendet');
+  assert.equal(result.busy, true, 'angemeldetes Fenster meldet busy');
+  offB(); offC();
+  const none = await win.closeOtherWindows(100);
+  assert.equal(none.busy, false, 'ohne andere Fenster: nicht busy');
+}
+assert.match(app, /closeOtherWindows\(\)\)\.busy/, 'Update beendet andere Fenster vor der Vorbereitung');

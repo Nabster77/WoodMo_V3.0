@@ -3,6 +3,7 @@ import { Check, ChevronDown, Loader2, LogOut, MapPin, Minus, Plus, Recycle, Refr
 import { callMobile, MobileApiError, newMobileReceiptId, unpairPhoneOnClose } from '@/lib/mobileApi';
 import { formatCurrency } from '@/lib/format';
 import { APP_VERSION } from '@/lib/appVersion';
+import { listenForWindowClose } from '@/lib/windowSync';
 import { installFullscreenToggle } from '@/lib/fullscreenToggle';
 import { SwipeConfirm } from './SwipeConfirm';
 import { HandyKasse } from './HandyKasse';
@@ -79,6 +80,17 @@ export function MobileApp() {
   useEffect(() => { document.documentElement.classList.add('dark'); document.title = mode === 'admin' ? 'WOODMO Übersicht' : 'WOODMO Handy'; }, [mode]);
   // 28.11.: Doppeltipp auf eine freie Fläche schaltet den Vollbildmodus um (auch im normalen Browser-Tab, wo der Browser es erlaubt).
   useEffect(() => installFullscreenToggle({ anywhere: true }), []);
+  // 29.11.: Die Kassen-App aktualisiert sich: dieses Handy-/Übersichts-Fenster beendet sich (oder zeigt eine neutrale Seite).
+  const [closedForUpdate, setClosedForUpdate] = useState(false);
+  useEffect(() => listenForWindowClose(() => false, () => { setClosedForUpdate(true); try { window.close(); } catch { /* Seite bleibt */ } }), []);
+  if (closedForUpdate) {
+    return (
+      <div className="gx-panel mx-auto mt-10 max-w-sm rounded-3xl p-6 text-center">
+        <p className="text-xl font-extrabold">Update läuft</p>
+        <p className="gx-muted mt-2 text-sm">Die Kassen-App wird aktualisiert. Dieses Fenster kann geschlossen werden. Danach bei Bedarf neu koppeln.</p>
+      </div>
+    );
+  }
   return (
     <div className="gx-bg min-h-dvh px-3 py-4 text-[15px]" style={{ touchAction: 'manipulation' }}>
       <div className="mx-auto w-full max-w-sm">
