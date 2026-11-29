@@ -211,9 +211,17 @@ function PfandBooking({ pairing, onEnd }: { pairing: PfandPairing; onEnd: () => 
     return () => window.removeEventListener('pagehide', onHide);
   }, [pairing.token]);
   // Kopplung regelmäßig prüfen: endet sie (Tagesabschluss, „Kopplung beenden“), wird nicht mehr gebucht.
+  // 29.11.: Bedienung am Handy merken und mit dem Statuskontakt melden (zählt am Tablet als Aktivität).
+  const lastTouch = useRef(0);
+  useEffect(() => {
+    const touch = () => { lastTouch.current = Date.now(); };
+    const names = ['pointerdown', 'touchstart', 'keydown'] as const;
+    names.forEach((n) => window.addEventListener(n, touch, { passive: true, capture: true }));
+    return () => names.forEach((n) => window.removeEventListener(n, touch, { capture: true }));
+  }, []);
   useEffect(() => {
     const check = async () => {
-      try { await callMobile('pfand_status', { token: pairing.token }); setOnline(true); }
+      try { await callMobile('pfand_status', { token: pairing.token, active_ago_ms: lastTouch.current ? Date.now() - lastTouch.current : null }); setOnline(true); }
       catch (cause) {
         if (cause instanceof MobileApiError && cause.status === 410) setEnded(cause.message);
         else if (cause instanceof MobileApiError && cause.status === 0) setOnline(false);

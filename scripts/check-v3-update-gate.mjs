@@ -67,3 +67,6 @@ assert.match(app, /Update erfolgreich durchgeführt/);
 assert.doesNotMatch(app.slice(app.indexOf("'pair_heartbeat'"), app.indexOf("'pair_heartbeat'") + 300), /markActivity/, 'Heartbeat zählt nicht als Bedienung');
 assert.match(mobile, /data-testid="mobile-ended"/, 'Beenden: neutrale Abschlussseite');
 assert.match(mobile, /window\.close\(\)/);
+assert.match(app, /noteActivityAt\(result\.phone_active_at\)/, 'Handy-Bedienung zählt am Tablet');
+assert.match(mobile, /active_ago_ms/, 'Handy meldet seine Bedienung');
+assert.match(readFileSync(new URL('../src/components/Mobile/HandyKasse.tsx', import.meta.url), 'utf8'), /\[5, 10, 20, 50, 100\]\.map/, 'Handykasse: Schnellauswahl Gegeben ohne freies Feld');

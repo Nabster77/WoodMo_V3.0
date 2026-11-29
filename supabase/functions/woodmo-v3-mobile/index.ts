@@ -173,9 +173,11 @@ Deno.serve(async request => {
       }
       const { data } = await db.from('pos_mobile_pairings').update({ tablet_seen_at: new Date().toISOString() })
         .eq('session_id', sessionId).eq('kind', 'pfand').is('revoked_at', null).not('claimed_at', 'is', null)
-        .gt('expires_at', new Date().toISOString()).select('id, phone_seen_at');
+        .gt('expires_at', new Date().toISOString()).select('id, phone_seen_at, last_used_at');
+      // 29.11.: Letzte echte Bedienung am Handy (Antippen, Buchung) – das Tablet zählt sie für die Inaktivitäts-Prüfung mit.
+      const phoneActiveAt = (data ?? []).reduce((max, row) => Math.max(max, row.last_used_at ? Date.parse(String(row.last_used_at)) || 0 : 0), 0);
       // total: alle noch gültigen Kopplungen; active: davon Handys mit aktueller Meldung (Rest = Verbindung abgebrochen, Handy meldet sich wieder).
-      return reply(200, { active: (data ?? []).filter(phoneAlive).length, total: (data ?? []).length });
+      return reply(200, { active: (data ?? []).filter(phoneAlive).length, total: (data ?? []).length, phone_active_at: phoneActiveAt || null });
     }
     if (action === 'pair_list') {
       const open = await sessionOrTest(db, sessionId, '');
@@ -246,7 +248,11 @@ Deno.serve(async request => {
     if (!pairing) return reply(410, { error: 'Kopplung beendet.' });
     const session = await sessionOrTest(db, String(pairing.session_id), String(pairing.location));
     if (!session || !isOpen(session.data)) { await revokePairing(db, pairing.id); return reply(410, { error: 'Kasse geschlossen. Kopplung beendet.' }); }
-    await db.from('pos_mobile_pairings').update({ phone_seen_at: new Date().toISOString() }).eq('id', pairing.id);
+    // Meldet das Handy eine Bedienung der letzten 30 s, gilt das als Aktivität (last_used_at); reiner Statuskontakt nicht.
+    const activeAgo = Number(payload.active_ago_ms);
+    const seen: Record<string, string> = { phone_seen_at: new Date().toISOString() };
+    if (Number.isFinite(activeAgo) && activeAgo >= 0 && activeAgo < 30_000) seen.last_used_at = new Date(Date.now() - activeAgo).toISOString();
+    await db.from('pos_mobile_pairings').update(seen).eq('id', pairing.id);
     return reply(200, { ok: true, expires_at: pairing.expires_at, location: pairing.location, staff_name: pairing.staff_name, pfand_amount: Number(pairing.pfand_amount), test: isTestId(pairing.session_id) });
   }
 

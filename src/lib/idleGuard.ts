@@ -42,3 +42,8 @@ export function idleThresholdMs(version: string): number {
 export function idleReached(last: number, now: number, thresholdMs: number): boolean {
   return Number.isFinite(last) && now >= last && now - last >= thresholdMs;
 }
+
+/** Bedienung an einem gekoppelten Handy (vom Server gemeldet): zählt für das Tablet, aber nur nach vorn. */
+export function noteActivityAt(ts: number, now = Date.now()): void {
+  if (Number.isFinite(ts) && ts > lastActivityAt() && ts <= now + 5000) markActivity(Math.min(ts, now));
+}

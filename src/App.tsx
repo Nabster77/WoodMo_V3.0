@@ -61,7 +61,7 @@ import { RestoreProgressOverlay } from '@/components/RestoreProgressOverlay';
 import { runResetSafetyChecks, type ResetSafetyResult } from '@/lib/resetSafetyChecklist';
 import { installKeyboardOnTap } from '@/lib/keyboardOnTap';
 import { installStyledAlert } from '@/lib/styledAlert';
-import { MIDNIGHT_PENDING_KEY, idleReached, idleThresholdMs, isTestBuild, lastActivityAt, markActivity } from '@/lib/idleGuard';
+import { MIDNIGHT_PENDING_KEY, idleReached, idleThresholdMs, isTestBuild, lastActivityAt, markActivity, noteActivityAt } from '@/lib/idleGuard';
 import { withUpdateTimeout, autoUpdateAllowed, dayChanged, DAY_KEY, MIDNIGHT_KEY, midnightActive } from '@/lib/updateGate';
 import { PhonePairDialog } from '@/components/POS/PhonePairDialog';
 import { callMobileAsTablet, revokePairingsOnClose } from '@/lib/mobileApi';
@@ -445,15 +445,15 @@ export default function App({ adminStartup = false }: { adminStartup?: boolean }
     if (!pairSessionId) return;
     const beat = () => {
       if (!navigator.onLine) return;
-      void callMobileAsTablet<{ active: number; total?: number }>('pair_heartbeat', { session_id: pairSessionId })
-        .then((result) => { setPhonePaired(result.active > 0); setPhoneLost(result.active === 0 && (result.total ?? 0) > 0); }).catch(() => undefined);
+      void callMobileAsTablet<{ active: number; total?: number; phone_active_at?: number | null }>('pair_heartbeat', { session_id: pairSessionId })
+        .then((result) => { if (result.phone_active_at) noteActivityAt(result.phone_active_at); setPhonePaired(result.active > 0); setPhoneLost(result.active === 0 && (result.total ?? 0) > 0); }).catch(() => undefined);
     };
     // Kassen-App wurde neu geöffnet (vorher geschlossen): alte Handy-Kopplungen dieser Kasse enden, erst danach Lebenszeichen.
     if (!pairStartupDone.current) {
       pairStartupDone.current = true;
       void callMobileAsTablet('pair_revoke', { session_id: pairSessionId }).then(() => { setPhonePaired(false); setPhoneLost(false); }).catch(() => undefined).finally(beat);
     } else beat();
-    const timer = window.setInterval(beat, 30_000);
+    const timer = window.setInterval(beat, 15_000);
     return () => window.clearInterval(timer);
   }, [pairSessionId, testMode]);
   // Kassen-App wird geschlossen (Tab/App weg): Kopplungen sofort beenden. Bildschirmsperre oder Hintergrund zählt nicht.
