@@ -95,3 +95,13 @@ assert.doesNotMatch(app, /revokePairingsOnClose|callMobileAsTablet\('pair_revoke
 
 assert.match(app, /updateRunningRef\.current && me < from/, 'Zwei gleichzeitig startende Updates: nur ein Fenster gewinnt');
 assert.match(app, /closingRef\.current = true/); assert.match(app, /currentStaff \|\| closingRef\.current\) return;\n    updateBusy\.current = true;\n    setUpdateError\(null\);\n    setUpdatePhase\('activating'\)/, 'Weichendes Fenster aktiviert kein Update');
+// 29.11.: Wartendes Update meldet ruhenden Mitarbeiter automatisch ab
+const idleSrc = readFileSync(new URL('../src/lib/idleGuard.ts', import.meta.url), 'utf8');
+assert.match(idleSrc, /UPDATE_QUIET_MS = 60_000/);
+assert.match(app, /logoutForUpdateRef\.current\(\);\n\s+setAutoInstallPending\(true\)/, 'Auto-Abmeldung startet danach den normalen Update-Ablauf');
+assert.match(app, /idleReached\(lastActivityAt\(\), Date\.now\(\), UPDATE_QUIET_MS\)\) return;/, 'Abmeldung nur nach 1 Minute Ruhe');
+assert.match(app, /if \(!currentStaff \|\| testMode \|\| !supabase\) return;/, 'nie im Testmodus');
+{
+  const block = app.slice(app.indexOf('const logoutForUpdate = () =>'), app.indexOf('const logoutForUpdateRef'));
+  assert.doesNotMatch(block, /clearOutbox|closeDay|pair_revoke|dailyClose/, 'Auto-Abmeldung fasst Buchungen, Kasse, Kopplung nicht an');
+}

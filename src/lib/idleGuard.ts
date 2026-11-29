@@ -11,6 +11,9 @@ function storedActivity(): number | null {
 // Beim Start gilt die zuletzt gespeicherte Bedienung (nicht „jetzt“): Öffnen der App allein ist keine Bedienung.
 let lastActivity = storedActivity() ?? Date.now();
 
+/** 29.11.: So lange ohne echte Bedienung (Tablet, Handy, jedes Fenster), bis ein wartendes Update den angemeldeten Mitarbeiter automatisch abmelden darf. */
+export const UPDATE_QUIET_MS = 60_000;
+
 export function markActivity(now = Date.now()): void {
   lastActivity = now;
   try { localStorage.setItem(ACTIVITY_KEY, String(now)); } catch { /* ignore */ }

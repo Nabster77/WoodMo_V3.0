@@ -62,7 +62,7 @@ import { RestoreProgressOverlay } from '@/components/RestoreProgressOverlay';
 import { runResetSafetyChecks, type ResetSafetyResult } from '@/lib/resetSafetyChecklist';
 import { installKeyboardOnTap } from '@/lib/keyboardOnTap';
 import { installStyledAlert } from '@/lib/styledAlert';
-import { MIDNIGHT_PENDING_KEY, idleReached, idleThresholdMs, isTestBuild, lastActivityAt, markActivity, noteActivityAt } from '@/lib/idleGuard';
+import { MIDNIGHT_PENDING_KEY, UPDATE_QUIET_MS, idleReached, idleThresholdMs, isTestBuild, lastActivityAt, markActivity, noteActivityAt } from '@/lib/idleGuard';
 import { withUpdateTimeout, autoUpdateAllowed, dayChanged, DAY_KEY, MIDNIGHT_KEY, midnightActive } from '@/lib/updateGate';
 import { PhonePairDialog } from '@/components/POS/PhonePairDialog';
 import { callMobileAsTablet } from '@/lib/mobileApi';
@@ -607,7 +607,43 @@ export default function App({ adminStartup = false }: { adminStartup?: boolean }
   const closingRef = useRef(false);
   const updateRunningRef = useRef(false);
   updateRunningRef.current = updateBusy.current || (updatePhase !== null && updatePhase !== 'offer');
-  useEffect(() => listenForWindowClose((from, me) => !!staffRef.current || (updateRunningRef.current && me < from), () => {
+  // 29.11.: Wartet ein Update, meldet die App einen ruhenden Mitarbeiter (kein Antippen/Tippen/Handy-Bedienung seit 1 Minute) selbst ab.
+  // Kassensitzung, Buchungen, Bestand und Warteschlange bleiben unberührt; ein nicht gebuchter Warenkorb entfällt.
+  const logoutForUpdate = () => {
+    const staff = staffRef.current;
+    if (!staff) return;
+    recordStaff('logout', staff);
+    setCurrentStaff(null);
+    setManagementAdministrator(null);
+    setAdminUnlocked(false);
+    setMenuOpen(false);
+    setHomeVisible(true);
+    resetJournalSelection();
+  };
+  const logoutForUpdateRef = useRef(logoutForUpdate);
+  logoutForUpdateRef.current = logoutForUpdate;
+  useEffect(() => {
+    if (!currentStaff || testMode || !supabase) return;
+    let working = false;
+    const tick = () => {
+      if (working || updateBusy.current || closingRef.current || updatePhase !== null) return;
+      if (!idleReached(lastActivityAt(), Date.now(), UPDATE_QUIET_MS)) return;
+      working = true;
+      void checkForUpdate(false).then((update) => {
+        if (!update || !staffRef.current) return;
+        logoutForUpdateRef.current();
+        setAutoInstallPending(true); // danach der normale Ablauf: automatisch, wenn erlaubt, sonst Update-Fenster am Startbildschirm
+      }).catch(() => undefined).finally(() => { working = false; });
+    };
+    const timer = window.setInterval(tick, 20_000);
+    return () => window.clearInterval(timer);
+  }, [currentStaff, testMode, updatePhase, checkForUpdate]);
+  useEffect(() => listenForWindowClose((from, me) => {
+    // Mitarbeiter hier nur dann „beschäftigt“, wenn zuletzt bedient wurde; ein ruhender wird beim Schließen abgemeldet.
+    const quiet = idleReached(lastActivityAt(), Date.now(), UPDATE_QUIET_MS);
+    return (!!staffRef.current && !quiet) || (updateRunningRef.current && me < from);
+  }, () => {
+    if (staffRef.current) logoutForUpdateRef.current();
     closingRef.current = true; // dieses Fenster startet/aktiviert kein eigenes Update mehr
     setClosingForUpdate(true);
     try { window.close(); } catch { /* Overlay bleibt */ }
@@ -662,7 +698,7 @@ export default function App({ adminStartup = false }: { adminStartup?: boolean }
       if (!supabase || testMode) throw new Error('Der Cloud-Abgleich für das Update benötigt den aktiven Modus.');
       await withUpdateTimeout((async () => {
         // 29.11.: Andere WOODMO-Fenster dieses Geräts beenden (nur wenn niemand dort angemeldet ist), damit die neue Version aktiv werden kann.
-        if ((await closeOtherWindows()).busy) throw new Error('In einem anderen WOODMO-Fenster auf diesem Gerät ist noch ein Mitarbeiter angemeldet oder ein Update läuft dort bereits. Bitte dort abmelden bzw. das Update dort abwarten.');
+        if ((await closeOtherWindows()).busy) throw new Error('In einem anderen WOODMO-Fenster auf diesem Gerät ist dort wird gerade bedient oder ein Update läuft dort bereits. Das Update wartet, bis dort eine Minute Ruhe ist.');
         await requireRegistersClosed();
         await checkStartupData();
         await preparePublishedUpdate(candidate);
