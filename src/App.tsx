@@ -1200,10 +1200,13 @@ export default function App({ adminStartup = false }: { adminStartup?: boolean }
         <>
           <header className="relative z-20 flex min-h-14 shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-white/10 bg-[#0b0f19] px-2 py-1.5 text-white shadow-sm sm:px-3">
             <WoodmoBrand status={!online || catalog.syncStatus === 'error' ? 'error' : !testMode && catalog.syncStatus !== 'saved' ? 'pending' : 'ok'} />
-            <h1 className={`ml-1.5 min-w-0 shrink-0 truncate pb-0.5 text-2xl font-extrabold leading-[1.25] sm:ml-2.5 sm:text-[1.7rem] ${!online ? 'woodmo-heading-offline text-red-400' : 'text-white'}`}
+            <div className="ml-1.5 flex min-w-0 shrink-0 flex-col sm:ml-2.5">
+            <h1 className={`min-w-0 shrink-0 truncate pb-0.5 text-2xl font-extrabold leading-[1.25] sm:text-[1.7rem] ${!online ? 'woodmo-heading-offline text-red-400' : 'text-white'}`}
               aria-live="polite" title={tab === 'admin' && adminUnlocked ? `Verwaltung · ${activeAdminSectionTitle}` : undefined}>
               {tab === 'pos' ? 'Kasse' : tab === 'admin' ? 'Verwaltung' : 'Journal'}
             </h1>
+            <span className="-mt-1 truncate text-[11px] font-semibold leading-none text-white/60" data-testid="app-version">V{APP_VERSION}</span>
+            </div>
             <button type="button" aria-label="Zur Startseite" title="Zur Startseite" onClick={goHome}
               className="flex h-10 shrink-0 items-center justify-center gap-1 rounded-xl border border-white/50 bg-transparent px-2.5 text-white transition hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white">
               <Home className="h-5 w-5" />

@@ -47,5 +47,6 @@ assert.match(readFileSync(new URL('../src/lib/supabaseClient.ts', import.meta.ur
 assert.match(app, /Testmodus aktiv: Das Update wird im aktiven Modus installiert/, 'Testmodus: Meldung statt endlosem Prüfen');
 const viteCfg = readFileSync(new URL('../vite.config.ts', import.meta.url), 'utf8');
 assert.match(viteCfg, /name: 'WOODMO Kassen-App Version 3\.0',/, 'Literal bleibt (Test-Build ersetzt es)');
-assert.match(viteCfg, /manifest: withVersionName\(\{/);
+assert.doesNotMatch(viteCfg, /withVersionName/);
+assert.match(app, /data-testid="app-version">V\{APP_VERSION\}/, 'Version klein unter Kasse');
 assert.match(app, /document\.title = `WOODMO Kassen-App Version \$\{APP_VERSION\}`/);
