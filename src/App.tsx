@@ -580,8 +580,11 @@ export default function App({ adminStartup = false }: { adminStartup?: boolean }
     if (updatePhase !== 'offer' || testMode) return;
     let active = true;
     setRegisterStatus(null);
-    void checkRegistersClosedInCloud().then((status) => { if (active) setRegisterStatus(status); });
-    return () => { active = false; };
+    const check = () => void checkRegistersClosedInCloud().then((status) => { if (active) setRegisterStatus(status); });
+    check();
+    // Nicht prüfbar (offline, Cloud antwortet nicht): selbst weiter versuchen, bis es klappt.
+    const retry = window.setInterval(() => { if (active && navigator.onLine) check(); }, 15_000);
+    return () => { active = false; window.clearInterval(retry); };
   }, [updatePhase, testMode]);
   async function requireRegistersClosed() {
     const status = await checkRegistersClosedInCloud();

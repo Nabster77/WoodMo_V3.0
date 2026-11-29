@@ -15,6 +15,7 @@ export interface OutboxEntry {
   row: { id: string; booking_generation: number } & Record<string, unknown>;
 }
 
+import { withLockTimeout } from '@/lib/lockWithTimeout';
 let dbPromise: Promise<IDBDatabase> | null = null;
 let flushing: Promise<number> | null = null;
 // During a remote generation switch, new queue writes from a late React
@@ -228,7 +229,7 @@ export async function clearResetQuarantine(exportedKeys: readonly string[]): Pro
 export function flushOutbox(): Promise<number> {
   if (!flushing) {
     const upload = navigator.locks
-      ? navigator.locks.request('woodmo-outbox-upload', uploadQueuedBatch)
+      ? withLockTimeout('woodmo-outbox-upload', 10_000, uploadQueuedBatch)
       : uploadQueuedBatch();
     flushing = upload.finally(() => { flushing = null; });
   }
