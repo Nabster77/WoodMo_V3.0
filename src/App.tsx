@@ -604,7 +604,11 @@ export default function App({ adminStartup = false }: { adminStartup?: boolean }
   const staffRef = useRef(currentStaff);
   staffRef.current = currentStaff;
   const [closingForUpdate, setClosingForUpdate] = useState(false);
-  useEffect(() => listenForWindowClose(() => !!staffRef.current, () => {
+  const closingRef = useRef(false);
+  const updateRunningRef = useRef(false);
+  updateRunningRef.current = updateBusy.current || (updatePhase !== null && updatePhase !== 'offer');
+  useEffect(() => listenForWindowClose((from, me) => !!staffRef.current || (updateRunningRef.current && me < from), () => {
+    closingRef.current = true; // dieses Fenster startet/aktiviert kein eigenes Update mehr
     setClosingForUpdate(true);
     try { window.close(); } catch { /* Overlay bleibt */ }
   }), []);
@@ -650,7 +654,7 @@ export default function App({ adminStartup = false }: { adminStartup?: boolean }
   }
 
   async function prepareUpdate() {
-    if (!candidate || updateBusy.current || !updateSafeView || currentStaff) return;
+    if (!candidate || updateBusy.current || !updateSafeView || currentStaff || closingRef.current) return;
     updateBusy.current = true;
     setUpdateError(null);
     setUpdatePhase('preparing');
@@ -658,7 +662,7 @@ export default function App({ adminStartup = false }: { adminStartup?: boolean }
       if (!supabase || testMode) throw new Error('Der Cloud-Abgleich für das Update benötigt den aktiven Modus.');
       await withUpdateTimeout((async () => {
         // 29.11.: Andere WOODMO-Fenster dieses Geräts beenden (nur wenn niemand dort angemeldet ist), damit die neue Version aktiv werden kann.
-        if ((await closeOtherWindows()).busy) throw new Error('In einem anderen WOODMO-Fenster auf diesem Gerät ist noch ein Mitarbeiter angemeldet. Bitte dort abmelden; das Update läuft dann weiter.');
+        if ((await closeOtherWindows()).busy) throw new Error('In einem anderen WOODMO-Fenster auf diesem Gerät ist noch ein Mitarbeiter angemeldet oder ein Update läuft dort bereits. Bitte dort abmelden bzw. das Update dort abwarten.');
         await requireRegistersClosed();
         await checkStartupData();
         await preparePublishedUpdate(candidate);
@@ -724,7 +728,7 @@ export default function App({ adminStartup = false }: { adminStartup?: boolean }
   }
 
   async function finishUpdate() {
-    if (!candidate || updateBusy.current || !updateSafeView || currentStaff) return;
+    if (!candidate || updateBusy.current || !updateSafeView || currentStaff || closingRef.current) return;
     updateBusy.current = true;
     setUpdateError(null);
     setUpdatePhase('activating');

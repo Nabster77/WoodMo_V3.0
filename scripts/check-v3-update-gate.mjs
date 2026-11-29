@@ -78,7 +78,7 @@ assert.equal(typeof win.closeOtherWindows, 'function');
 {
   // Zwei „Fenster“: B (frei) wird geschlossen, C (angemeldet) meldet busy.
   let closedB = false;
-  const offB = otherWin.listenForWindowClose(() => false, () => { closedB = true; });
+  const offB = otherWin.listenForWindowClose((_from, _me) => false, () => { closedB = true; });
   const offC = otherWin.listenForWindowClose(() => true, () => { throw new Error('angemeldetes Fenster darf nicht geschlossen werden'); });
   const result = await win.closeOtherWindows(300);
   assert.equal(closedB, true, 'freies Fenster wird beendet');
@@ -92,3 +92,6 @@ assert.match(app, /closeOtherWindows\(\)\)\.busy/, 'Update beendet andere Fenste
 assert.doesNotMatch(mobile, /unpairPhoneOnClose|addEventListener\('pagehide'/, 'Handy beendet die Kopplung nicht mehr beim Schließen oder Sperren');
 assert.match(mobile, /localStorage\.setItem\(key, text\)/, 'Kopplung zusätzlich dauerhaft gespeichert');
 assert.doesNotMatch(app, /revokePairingsOnClose|callMobileAsTablet\('pair_revoke', \{ session_id: pairSessionId \}\)\.then\(\(\) => \{ setPhonePaired/, 'Neuladen der Kasse widerruft keine Kopplungen');
+
+assert.match(app, /updateRunningRef\.current && me < from/, 'Zwei gleichzeitig startende Updates: nur ein Fenster gewinnt');
+assert.match(app, /closingRef\.current = true/); assert.match(app, /currentStaff \|\| closingRef\.current\) return;\n    updateBusy\.current = true;\n    setUpdateError\(null\);\n    setUpdatePhase\('activating'\)/, 'Weichendes Fenster aktiviert kein Update');

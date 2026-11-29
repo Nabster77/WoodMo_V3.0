@@ -24,14 +24,15 @@ export function closeOtherWindows(waitMs = 1500): Promise<{ busy: boolean }> {
   });
 }
 
-/** Hört auf die Bitte eines anderen Fensters. isBusy() = hier ist noch jemand angemeldet. */
-export function listenForWindowClose(isBusy: () => boolean, onClose: () => void): () => void {
+/** Hört auf die Bitte eines anderen Fensters. isBusy(from, me) = hier ist noch jemand angemeldet oder hier läuft selbst ein Update.
+ * Starten zwei Fenster gleichzeitig ein Update, gewinnt das mit der kleineren Fenster-ID (nur dieses antwortet „beschäftigt“), das andere weicht. */
+export function listenForWindowClose(isBusy: (from: string, me: string) => boolean, onClose: () => void): () => void {
   const channel = openChannel();
   if (!channel) return () => undefined;
   channel.onmessage = (event: MessageEvent<Message>) => {
     const data = event.data;
     if (data?.t !== 'close' || data.from === myId) return;
-    if (isBusy()) channel.postMessage({ t: 'busy', to: data.from } satisfies Message);
+    if (isBusy(data.from, myId)) channel.postMessage({ t: 'busy', to: data.from } satisfies Message);
     else onClose();
   };
   return () => channel.close();
