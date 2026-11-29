@@ -1277,8 +1277,7 @@ export default function App({ adminStartup = false }: { adminStartup?: boolean }
               <span role="status" title={!online ? 'Cloud nicht erreichbar' : catalog.syncStatus === 'error' ? 'Artikel-Abgleich fehlgeschlagen' : 'Cloud verbunden'}
                 className={`flex h-10 items-center gap-1 rounded-xl border px-2 text-xs font-bold ${!online || catalog.syncStatus === 'error' ? 'border-red-500/80 bg-red-950/35 text-red-300' : 'border-emerald-500/60 bg-emerald-950/20 text-emerald-300'}`}>
                 <Cloud className="h-4 w-4" />
-                <span className="hidden min-[1100px]:inline">{!online ? 'Offline' : 'Cloud'}</span>
-                <span className="text-[10px]">{testMode ? 'TEST' : 'AKTIV'}</span>
+                <span className="text-xs">{!online ? 'offline' : catalog.syncStatus === 'error' ? 'Fehler' : testMode ? 'Test' : 'online'}</span>
               </span>
 
               <button type="button" aria-label="Darstellung wechseln" title="Hell/Dunkel" onClick={toggle}
