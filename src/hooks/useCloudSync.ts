@@ -312,7 +312,7 @@ export function useCloudSync(
       snapshotRef.current = snapshotOf(transactions, cashSessions);
       if (loadJSON<boolean>(STORAGE_KEYS.cloudBackfilled, false)) return;
       const everything = [...transactions.map(transactionEntry), ...cashSessions.map(sessionEntry)];
-      enqueueEntries(everything)
+      enqueueEntries(everything, { mirror: false })
         .then(() => saveJSON(STORAGE_KEYS.cloudBackfilled, true))
         .then(() => flush())
         .catch((err) => console.error('Cloud-Übertragung der bestehenden Daten fehlgeschlagen.', err));

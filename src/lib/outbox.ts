@@ -55,7 +55,11 @@ function transactionDone(tx: IDBTransaction): Promise<void> {
   });
 }
 
-export async function enqueueEntries(entries: OutboxEntry[]): Promise<void> {
+/**
+ * 30.11.: `mirror: false` für die Erstübertragung bestehender Daten (Backfill): Diese Einträge liegen bereits im Gerät
+ * und meist schon in der Cloud. Tausende Dateien in den Ordner zu schreiben blockierte auf Tablets den Upload.
+ */
+export async function enqueueEntries(entries: OutboxEntry[], options: { mirror?: boolean } = {}): Promise<void> {
   if (entries.length === 0) return;
   const db = await openDb();
   const fence = resetFenceGeneration;
@@ -74,6 +78,7 @@ export async function enqueueEntries(entries: OutboxEntry[]): Promise<void> {
   }
   await transactionDone(tx);
   if (hasStale) window.dispatchEvent(new Event(RESET_QUARANTINE_EVENT));
+  if (options.mirror === false) return;
   void mirrorPendingEntries(entries.filter(entry => !hasStale || !isStaleOutboxEntry(entry, fence)));
 }
 
@@ -249,7 +254,8 @@ async function uploadQueuedBatch(): Promise<number> {
   const keys = keysRequest.result;
   const entries = entriesRequest.result as OutboxEntry[];
   if (keys.length === 0) return 0;
-  await mirrorPendingEntries(entries);
+  // 30.11.: Kein Warten auf das Ordner-Backup. Jeder Eintrag wird schon beim Einreihen (enqueueEntries) in den Ordner
+  // gesichert; der Upload darf nie von langsamen oder hängenden Dateizugriffen abhängen.
 
   const latestByTable = new Map<CloudTable, Map<string, OutboxEntry['row']>>();
   for (const entry of entries) {
