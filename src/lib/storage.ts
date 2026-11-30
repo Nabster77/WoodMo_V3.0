@@ -98,7 +98,8 @@ export function saveJSON<T>(key: string, value: T): void {
   try {
     localStorage.setItem(key, text);
     if (lastStorageProblem?.key === key) lastStorageProblem = null;
-  } catch (error) {
+  } catch (firstError) {
+    let error: unknown = firstError;
     // Speicher voll: zuerst die Katalog-Zusatzkopien freigeben (Kassendaten bleiben unberührt), dann erneut versuchen.
     if (!key.startsWith(STORAGE_KEYS.catalogBackupPrefix) && pruneCatalogBackups(0) > 0) {
       try {

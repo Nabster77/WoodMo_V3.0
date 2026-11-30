@@ -15,7 +15,6 @@ const PING_INTERVAL_MS = 15_000;
 const PING_TIMEOUT_MS = 5_000;
 const FLUSH_INTERVAL_MS = 30_000;
 /** 1.12.: Solange etwas wartet, alle 15 s nur hochladen (ohne Katalog und Download). */
-const UPLOAD_INTERVAL_MS = 15_000;
 /** Überlappung beim schrittweisen Download (Zeitstempel der Cloud), fängt spät bestätigte Zeilen ab. */
 const PULL_OVERLAP_MS = 2 * 60_000;
 
