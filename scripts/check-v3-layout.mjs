@@ -5,8 +5,10 @@ import { readFileSync } from 'node:fs';
 const home = readFileSync('src/components/WoodmoHome.tsx','utf8');
 assert.equal((home.match(/<button type="button" onClick=\{on(Cash|Admin)\}/g) ?? []).length, 2,
   'Home has exactly two main tiles.');
-assert.equal((home.match(/<button type="button" onClick=/g) ?? []).length, 4,
-  'Besides the two tiles only the small Update and Setup links exist.');
+assert.equal((home.match(/<button type="button" onClick=/g) ?? []).length, 5,
+  'Besides the two tiles only the small Update and Setup links and (bei Cloud-Fehler) „Cloud neu anmelden“ exist.');
+assert.match(home, /status === 'error' && <button type="button" onClick=\{\(\) => window\.dispatchEvent\(new Event\('woodmo:cloud-login'\)\)\}/,
+  '„Cloud neu anmelden“ erscheint nur bei Cloud-Fehler.');
 assert.match(home, /onClick=\{onUpdate\}/);
 assert.match(home, /onClick=\{onSetup\}/);
 assert.match(home, /text-\[11px\] font-semibold gx-muted/, 'Update-Zentrale link stays small and unobtrusive.');
