@@ -58,7 +58,7 @@ assert.match(client, /REQUEST_TIMEOUT_MS = 120_000/);
 // i) Datenvolumen (Supabase-Sperre 1.12.): abgeschlossene Kassen nicht erneut laden, Update-Prüfung ohne Schnappschüsse,
 //    nach erfolgreicher Prüfung kein 15-s-Abruf mehr.
 assert.match(pull, /select\('id,closed:data->closed'\)/, 'erst kleine Kassenliste');
-assert.match(pull, /!\(r\.closed === true && knownClosed\.has\(r\.id\)\)/, 'bekannte abgeschlossene Kassen werden übersprungen');
+assert.match(pull, /!\(r\.closed === true && knownClosed\.has\(r\.id as string\)\)/, 'bekannte abgeschlossene Kassen werden übersprungen');
 assert.match(sync, /knownClosedSessionIds: financialSnapshotRef\.current\.cashSessions\.filter\(\(s\) => s\.closed\)/);
 const reg = read('src/lib/registerStatus.ts');
 assert.match(reg, /fetchRegisterSessions\(/, 'Update-Prüfung lädt nur Statusfelder');

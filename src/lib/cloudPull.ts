@@ -89,10 +89,10 @@ async function fetchChangedCashSessions(generation: number, recentSince: string,
     .limit(PAGE_SIZE);
   if (listError) throw listError;
   const knownClosed = new Set(options?.knownClosedSessionIds ?? []);
-  const needed = (list ?? [])
-    .filter((r): r is { id: string; closed: unknown } => typeof r?.id === 'string')
-    .filter((r) => !(r.closed === true && knownClosed.has(r.id)))
-    .map((r) => r.id);
+  const needed = ((list ?? []) as unknown as { id: unknown; closed: unknown }[])
+    .filter((r) => typeof r?.id === 'string')
+    .filter((r) => !(r.closed === true && knownClosed.has(r.id as string)))
+    .map((r) => r.id as string);
   const rows: CashSession[] = [];
   for (let i = 0; i < needed.length; i += ID_CHUNK) {
     const { data, error } = await supabase
@@ -119,8 +119,7 @@ export async function fetchRegisterSessions(generation: number): Promise<CashSes
     .order('id')
     .limit(PAGE_SIZE);
   if (error) throw error;
-  return (data ?? []).filter((r) => typeof r?.id === 'string').map((r) => {
-    const row = r as Record<string, unknown>;
+  return ((data ?? []) as unknown as Record<string, unknown>[]).filter((r) => typeof r?.id === 'string').map((row) => {
     return {
       id: row.id,
       location: row.dataLocation ?? row.location,
