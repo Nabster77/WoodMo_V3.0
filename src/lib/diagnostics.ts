@@ -7,6 +7,7 @@ import { APP_VERSION } from './appVersion';
 import { readPendingOutbox } from './outbox';
 import { describeArchiveFolder } from './journalPdfFile';
 import { serveFileTransfers } from './fileTransfer';
+import { getStorageProblem } from './storage';
 
 export type DiagMode = 'off' | 'ready' | 'on';
 export type DiagCommand = 'status' | 'update-check' | 'reload' | 'update-install';
@@ -122,6 +123,24 @@ function readErrors(): { at: number; msg: string }[] {
 export function resetFolderCache(): void { folderCache = null; notify(); }
 let folderCache: { at: number; value: Awaited<ReturnType<typeof describeArchiveFolder>> } | null = null;
 
+/** Belegung des Browserspeichers (localStorage): Gesamtzeichen und die größten Einträge, ohne Inhalte. */
+function storageUsage(): { chars: number; top: Array<{ key: string; chars: number }>; problem: string | null } {
+  const sizes: Array<{ key: string; chars: number }> = [];
+  let chars = 0;
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (!key) continue;
+      const size = key.length + (localStorage.getItem(key)?.length ?? 0);
+      chars += size;
+      sizes.push({ key: key.slice(0, 40), chars: size });
+    }
+  } catch { /* nicht lesbar */ }
+  sizes.sort((a, b) => b.chars - a.chars);
+  const problem = getStorageProblem();
+  return { chars, top: sizes.slice(0, 4), problem: problem ? `${problem.key}: ${problem.message}`.slice(0, 120) : null };
+}
+
 export async function buildReport(ctx: DiagContext): Promise<Record<string, unknown>> {
   let outbox = -1;
   try { outbox = (await readPendingOutbox()).length; } catch { /* unbekannt */ }
@@ -141,6 +160,7 @@ export async function buildReport(ctx: DiagContext): Promise<Record<string, unkn
     lastBooking: ctx.lastBooking,
     updateWaiting: ctx.updateWaiting,
     folder,
+    storage: storageUsage(),
     errors: readErrors(),
     sentAt: Date.now(),
   };

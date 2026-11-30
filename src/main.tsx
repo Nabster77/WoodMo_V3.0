@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
 import { CloudLoginGate } from './components/CloudLoginGate.tsx';
 import { MobileApp, isMobileMode } from './components/Mobile/MobileApp.tsx';
+import { pruneCatalogBackups } from './lib/storage.ts';
 import './index.css';
 
 // Chrome offers installation right after loading – before login and before
@@ -17,6 +18,9 @@ window.addEventListener('beforeinstallprompt', (event) => {
 // cloud confirms them. Ask the browser to keep that storage even when the
 // device runs low on space; installed apps are normally granted this.
 void navigator.storage?.persist?.().catch(() => false);
+
+// 30.11.: Alte Katalog-Sicherungskopien aufräumen (nur die neueste bleibt); Kassendaten werden nicht angefasst.
+pruneCatalogBackups(1);
 
 // 27.11.: Handy-Modus (?mobil=pfand|admin) ist eine eigene Seite ohne Kassen-App und ohne Cloud-Konto.
 createRoot(document.getElementById('root')!).render(isMobileMode() ? (
