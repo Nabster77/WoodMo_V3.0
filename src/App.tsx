@@ -679,11 +679,13 @@ export default function App({ adminStartup = false }: { adminStartup?: boolean }
       return;
     }
     let active = true;
+    let checkedOk = false;
     setRegisterStatus(null);
-    const check = () => void checkRegistersClosedInCloud().then((status) => { if (active) setRegisterStatus(status); });
+    const check = () => void checkRegistersClosedInCloud().then((status) => { if (active) { checkedOk = status.ready; setRegisterStatus(status); } });
     check();
     // Nicht prüfbar (offline, Cloud antwortet nicht): selbst weiter versuchen, bis es klappt.
-    const retry = window.setInterval(() => { if (active && navigator.onLine) check(); }, 15_000);
+    // 1.12.: Nach erfolgreicher Prüfung nicht mehr alle 15 s erneut abrufen (Datenvolumen); vor dem Start prüft das Update ohnehin erneut.
+    const retry = window.setInterval(() => { if (active && navigator.onLine && !checkedOk) check(); }, 15_000);
     return () => { active = false; window.clearInterval(retry); };
   }, [updatePhase, testMode]);
   async function requireRegistersClosed() {

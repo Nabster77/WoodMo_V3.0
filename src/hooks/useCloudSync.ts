@@ -185,6 +185,8 @@ export function useCloudSync(
     const cloud = await fetchCloudData(null, generation, cursor === null ? undefined : {
       sinceSyncedAt: new Date(Date.parse(cursor) - PULL_OVERLAP_MS).toISOString(),
       recentSessionsSince: recentDate(3),
+      knownClosedSessionIds: financialSnapshotRef.current.cashSessions.filter((s) => s.closed).map((s) => s.id),
+      localOpenSessionIds: financialSnapshotRef.current.cashSessions.filter((s) => !s.closed).map((s) => s.id),
     });
     const pending = await readPendingOutbox();
     if (cloud.generation !== knownBookingReset().generation || restorePausedRef.current || rebaseAfterRestoreRef.current) {

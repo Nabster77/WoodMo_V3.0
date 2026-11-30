@@ -55,4 +55,16 @@ assert.ok(!/5 \* 60_000\)/.test(gate), 'kein 5-Minuten-Warten mehr');
 assert.match(gate, /refreshSession\(\)/);
 // Keine Cloud-Anfrage hängt ewig.
 assert.match(client, /REQUEST_TIMEOUT_MS = 120_000/);
-console.log('Upload robust: Kassenkonflikt hält nur die Kasse zurück, Einzelablehnung, echte Bereitschaft, Upload zuerst, schrittweiser Download, sofortige Anmeldung – OK');
+// i) Datenvolumen (Supabase-Sperre 1.12.): abgeschlossene Kassen nicht erneut laden, Update-Prüfung ohne Schnappschüsse,
+//    nach erfolgreicher Prüfung kein 15-s-Abruf mehr.
+assert.match(pull, /select\('id,closed:data->closed'\)/, 'erst kleine Kassenliste');
+assert.match(pull, /!\(r\.closed === true && knownClosed\.has\(r\.id\)\)/, 'bekannte abgeschlossene Kassen werden übersprungen');
+assert.match(sync, /knownClosedSessionIds: financialSnapshotRef\.current\.cashSessions\.filter\(\(s\) => s\.closed\)/);
+const reg = read('src/lib/registerStatus.ts');
+assert.match(reg, /fetchRegisterSessions\(/, 'Update-Prüfung lädt nur Statusfelder');
+assert.ok(!/fetchCashSessions/.test(reg));
+const regFn = pull.slice(pull.indexOf('export async function fetchRegisterSessions'));
+assert.ok(!/select\('data'\)|data->dailyCloseSnapshot[,']/.test(regFn.slice(0, regFn.indexOf('.eq('))), 'kein Schnappschuss im Statusabruf');
+const app = read('src/App.tsx');
+assert.match(app, /navigator\.onLine && !checkedOk\) check\(\)/, 'Kassenprüfung im Update-Fenster nur bis zum Erfolg');
+console.log('Upload robust: Kassenkonflikt hält nur die Kasse zurück, Einzelablehnung, echte Bereitschaft, Upload zuerst, schrittweiser Download, sofortige Anmeldung, sparsame Kassenabrufe – OK');
