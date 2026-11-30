@@ -16,7 +16,7 @@ import { useStaffDirectory } from '@/hooks/useStaffDirectory';
 import { StaffLoginDialog } from '@/components/StaffLoginDialog';
 import { DeviceSetupDialog } from '@/components/DeviceSetupDialog';
 import { InitialSyncDialog, type UpdatePhase } from '@/components/InitialSyncDialog';
-import { readDeviceSetup, setInitialSetupPending } from '@/lib/deviceSetup';
+import { readDeviceSetup, saveDeviceSetup, setInitialSetupPending } from '@/lib/deviceSetup';
 import { APP_VERSION, activatePublishedUpdate, activationVerified, approvedActivation, preflightPublishedUpdate, preparePublishedUpdate, publishedUpdate, type PublishedUpdate } from '@/lib/appVersion';
 import { checkStartupData, startupCashDigest } from '@/lib/startupDataCheck';
 import { PDF_ARCHIVE_SETUP_EVENT } from '@/lib/pdfArchiveSetup';
@@ -45,7 +45,7 @@ import { SyncDialog } from '@/components/SyncDialog';
 import { knownBookingReset, rememberBookingReset, resetCloudBookings } from '@/lib/bookingReset';
 import { backUpPendingOutbox, enqueueEntries, discardEntriesBeforeGeneration, readPendingOutbox, removeQueuedUnusedCashSession, readResetQuarantineSummary, exportResetQuarantine, clearResetQuarantine, RESET_QUARANTINE_EVENT } from '@/lib/outbox';
 import { sessionTransactions } from '@/lib/sessionTransactions';
-import { archiveFolderStatus, prepareBackupTarget, requestArchiveAccess, saveBackupFile, saveJournalPdfFromTap, saveJournalPdfIfAllowed } from '@/lib/journalPdfFile';
+import { archiveFolderStatus, folderPickerSupported, prepareBackupTarget, requestArchiveAccess, saveBackupFile, saveJournalPdfFromTap, saveJournalPdfIfAllowed } from '@/lib/journalPdfFile';
 import type { JournalReportData } from '@/lib/journalPdf';
 import { closedSessionReport } from '@/lib/dailyReport';
 import { formatDailyCloseReceiptNumber, issueDailyCloseReceipt } from '@/lib/dailyCloseReceipt';
@@ -721,7 +721,11 @@ export default function App({ adminStartup = false }: { adminStartup?: boolean }
     // the setup step; nothing is synced or activated before it is completed.
     // Fix 23.11.: Ein gespeicherter Ordner (z. B. „Kasse 2026“) wird verwendet, die Abfrage entfällt.
     // Nur wenn kein Ordner gespeichert ist oder er fehlt, muss einer gewählt werden.
-    if (readDeviceSetup()?.archiveMode === 'folder' && await archiveFolderStatus() !== 'missing') {
+    if (!folderPickerSupported()) {
+      // 30.11.: Ohne Ordnerauswahl (iPhone/Safari) gibt es nichts einzurichten: direkt zum Abgleich.
+      setInitialSetupPending(false);
+      await syncBeforeUpdate();
+    } else if (readDeviceSetup()?.archiveMode === 'folder' && await archiveFolderStatus() !== 'missing') {
       setInitialSetupPending(false);
       await syncBeforeUpdate();
     } else {
@@ -827,6 +831,11 @@ export default function App({ adminStartup = false }: { adminStartup?: boolean }
     if (freshSetupShown.current || !canOpenSetup || !homeVisible || currentStaff || updatePhase !== null || deviceSetupOpen) return;
     // Nur ohne gespeicherten Speicherort fragen (23.11.).
     if (readDeviceSetup()) { setInitialSetupPending(false); return; }
+    // 30.11.: Browser ohne Ordnerauswahl (iPhone/Safari) können keinen Ordner wählen: Downloads als Speicherort
+    // festlegen, statt eine Meldung zu zeigen, die sich nicht schließen lässt.
+    if (!folderPickerSupported()) {
+      try { saveDeviceSetup('downloads'); setInitialSetupPending(false); return; } catch { /* Speicher gesperrt: Dialog bleibt */ }
+    }
     freshSetupShown.current = true;
     setInitialSetupPending(true);
     setFreshSetup(true);
