@@ -67,6 +67,7 @@ import { withUpdateTimeout, autoUpdateAllowed, dayChanged, DAY_KEY, MIDNIGHT_KEY
 import { PhonePairDialog } from '@/components/POS/PhonePairDialog';
 import { callMobileAsTablet } from '@/lib/mobileApi';
 import { installFullscreenToggle } from '@/lib/fullscreenToggle';
+import { syncStatusLabel, useSyncStatus } from '@/lib/syncStatus';
 import { serveFileTransfers } from '@/lib/fileTransfer';
 import { DIAG_EVENT, diagnosticsTick, getDeviceId, getDiagMode, installDiagErrorCapture, type DiagCommand, type DiagContext, type DiagHandlers } from '@/lib/diagnostics';
 import {
@@ -197,6 +198,8 @@ export default function App({ adminStartup = false }: { adminStartup?: boolean }
     offerInitialDownload: startupActive,
     applyRows: store.applyCatalogRows,
   });
+  // 1.12.: Sichtbarer Übertragungsstand (offline / Anmeldung fehlt / wartend / zur Klärung / online).
+  const syncStatus = useSyncStatus();
   const { online, syncNow, pauseSyncForRestore, resumeSyncAfterRestore } = useCloudSync(
     store.transactions,
     store.cashSessions,
@@ -1375,11 +1378,25 @@ export default function App({ adminStartup = false }: { adminStartup?: boolean }
                 <RefreshCw className="h-4 w-4" />
                 <span className="hidden min-[1080px]:inline text-xs font-semibold">Sync Cloud</span>
               </button>
-              <span role="status" title={!online ? 'Cloud nicht erreichbar' : catalog.syncStatus === 'error' ? 'Artikel-Abgleich fehlgeschlagen' : 'Cloud verbunden'}
-                className={`flex h-10 items-center gap-1 rounded-xl border px-2 text-xs font-bold ${!online || catalog.syncStatus === 'error' ? 'border-red-500/80 bg-red-950/35 text-red-300' : 'border-emerald-500/60 bg-emerald-950/20 text-emerald-300'}`}>
-                <Cloud className="h-4 w-4" />
-                <span className="text-xs">{!online ? 'offline' : catalog.syncStatus === 'error' ? 'Fehler' : testMode ? 'Test' : 'online'}</span>
-              </span>
+              {(() => {
+                const syncProblem = !testMode && (syncStatus.state !== 'ready' || syncStatus.held.length > 0 || (!!syncStatus.lastError && syncStatus.pending > 0));
+                const bad = !online || catalog.syncStatus === 'error' || syncProblem;
+                const waiting = !bad && !testMode && syncStatus.pending > 0;
+                const title = [
+                  !online ? 'Cloud nicht erreichbar' : syncStatus.state === 'no-login' ? 'Server erreichbar, aber keine gültige Cloud-Anmeldung – Buchungen bleiben auf dem Gerät, bis angemeldet ist' : 'Cloud verbunden',
+                  syncStatus.pending > 0 ? `${syncStatus.pending} Einträge warten auf Übertragung` : '',
+                  ...syncStatus.held.slice(0, 3).map((h) => h.reason),
+                  syncStatus.lastError ? `Letzter Fehler: ${syncStatus.lastError}` : '',
+                  catalog.syncStatus === 'error' ? 'Artikel-Abgleich fehlgeschlagen' : '',
+                ].filter(Boolean).join('\n');
+                return (
+                  <span role="status" title={title}
+                    className={`flex h-10 items-center gap-1 rounded-xl border px-2 text-xs font-bold ${bad ? 'border-red-500/80 bg-red-950/35 text-red-300' : waiting ? 'border-amber-500/70 bg-amber-950/25 text-amber-200' : 'border-emerald-500/60 bg-emerald-950/20 text-emerald-300'}`}>
+                    <Cloud className="h-4 w-4" />
+                    <span className="text-xs">{!online ? syncStatusLabel({ ...syncStatus, state: 'offline' }, testMode) : catalog.syncStatus === 'error' && !syncProblem ? 'Fehler' : syncStatusLabel(syncStatus, testMode)}</span>
+                  </span>
+                );
+              })()}
 
               <button type="button" aria-label="Darstellung wechseln" title="Hell/Dunkel" onClick={toggle}
                 className="hidden h-10 w-10 items-center justify-center rounded-xl border border-slate-600 text-slate-100 hover:bg-slate-700 min-[780px]:flex">

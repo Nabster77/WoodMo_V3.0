@@ -5,6 +5,7 @@
 import { supabase } from './supabaseClient';
 import { APP_VERSION } from './appVersion';
 import { readPendingOutbox } from './outbox';
+import { getSyncStatus } from './syncStatus';
 import { describeArchiveFolder } from './journalPdfFile';
 import { serveFileTransfers } from './fileTransfer';
 import { getStorageProblem } from './storage';
@@ -157,6 +158,14 @@ export async function buildReport(ctx: DiagContext): Promise<Record<string, unkn
     staffLoggedIn: ctx.staffLoggedIn,
     sync: ctx.syncStatus,
     outbox,
+    // 1.12.: Übertragungsstand der Warteschlange (Cloud-Zustand, zurückgehaltene Einträge, letzter Fehler/Erfolg).
+    upload: (() => {
+      const s = getSyncStatus();
+      return {
+        state: s.state, held: s.held.slice(0, 5).map((h) => `${h.table}:${h.id}: ${h.reason}`.slice(0, 200)),
+        lastError: s.lastError, lastErrorAt: s.lastErrorAt, lastUploadAt: s.lastUploadAt, lastEmptyAt: s.lastEmptyAt,
+      };
+    })(),
     lastBooking: ctx.lastBooking,
     updateWaiting: ctx.updateWaiting,
     folder,

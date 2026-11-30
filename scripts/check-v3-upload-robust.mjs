@@ -1,0 +1,58 @@
+// WOODMO V3 (1.12.2026): Warteschlange ohne Störfaktoren.
+// Auslöser: 30.11. FN – Kassenkonflikt blockierte die ganze Warteschlange (212 Einträge), BG – verlorene
+// Cloud-Anmeldung, das Tablet hielt sich für online und lud nichts hoch. Nutzer: „Tu alle Störfaktoren raus.“
+import { readFileSync } from 'node:fs';
+import assert from 'node:assert/strict';
+
+const read = (p) => readFileSync(new URL('../' + p, import.meta.url), 'utf8');
+const outbox = read('src/lib/outbox.ts');
+const sync = read('src/hooks/useCloudSync.ts');
+const pull = read('src/lib/cloudPull.ts');
+const gate = read('src/components/CloudLoginGate.tsx');
+const client = read('src/lib/supabaseClient.ts');
+
+const upload = outbox.slice(outbox.indexOf('async function uploadQueuedBatch'), outbox.indexOf('export async function removeQueuedUnusedCashSession'));
+// a) Kassenkonflikt hält nur die Kassenöffnung zurück, Verkäufe gehen hoch.
+assert.ok(!/throw new Error\(`Kassenkonflikt/.test(upload), 'Kassenkonflikt darf die Warteschlange nicht mehr anhalten');
+assert.ok(!/throw new Error\(`Zwei verschiedene lokale/.test(upload), 'zwei lokale Öffnungen dürfen die Verkäufe nicht anhalten');
+assert.match(upload, /heldSessions\.set\(opening\.id/);
+assert.match(upload, /entry\.table === 'pos_cash_sessions' && heldSessions\.has\(entry\.row\.id\)/, 'nur Kasseneinträge werden zurückgehalten');
+// Schutz bleibt: unterschiedliche Generationen stoppen weiterhin.
+assert.match(upload, /Unterschiedliche Buchungs-Generationen/);
+// Zurückgehaltene Einträge verdrängen keine anderen: Paket erst nach dem Filtern.
+assert.ok(upload.indexOf('const uploadable') < upload.indexOf('uploadable.slice(0, BATCH_SIZE)'));
+assert.ok(!/getAll\(null, BATCH_SIZE\)/.test(upload), 'ganze Warteschlange lesen, nicht nur die ersten 100');
+// h) Ein abgelehnter Eintrag blockiert nicht die anderen: Einzelübertragung bei Datenfehlern, Netz/Anmeldung stoppt.
+assert.match(upload, /if \(!isRowDataError\(error\)\) throw error;/);
+assert.match(upload, /rejected\.set\(/);
+assert.match(outbox, /REJECT_RETRY_MS = 5 \* 60_000/);
+// Gelöscht wird nur, was die Cloud bestätigt hat.
+assert.match(upload, /ids\.has\(entry\.row\.id\)\) \{ deleteStore\.delete\(key\)/);
+// d) Stand sichtbar.
+assert.match(upload, /updateSyncStatus\(\{\s*pending, held/);
+
+// e) Echte Bereitschaft: Server erreichbar UND angemeldet.
+assert.match(sync, /export async function checkCloudState\(\)/);
+assert.match(sync, /return data\.session \? 'ready' : 'no-login'/);
+// f) Upload zuerst, Katalog danach; Reset-Abgleich bleibt vor jedem Upload.
+const flush = sync.slice(sync.indexOf('const flush = useCallback'), sync.indexOf('const uploadNow = useCallback'));
+assert.ok(flush.indexOf('uploadPendingChanges(') < flush.indexOf('await syncCatalog()'), 'Katalog erst nach dem Hochladen');
+const now = sync.slice(sync.indexOf('const uploadNow = useCallback'), sync.indexOf('const pauseSyncForRestore'));
+assert.ok(now.indexOf('fetchLatestBookingReset()') < now.indexOf('await flushOutbox()'), 'Reset-Abgleich vor dem Hochladen');
+// g) Auslöser: nach jeder Buchung, Rückkehr in die App, Anmeldung, regelmäßig solange etwas wartet.
+assert.match(sync, /enqueueEntries\(entries\)\n\s*\.then\(\(\) => uploadNow\(\)\)/);
+assert.match(sync, /visibilitychange/);
+assert.match(sync, /onAuthStateChange/);
+// Download-Fehler stoppen das Hochladen nicht.
+const upc = sync.slice(sync.indexOf('async function uploadPendingChanges'), sync.indexOf('function withSyncTimeout'));
+assert.ok(upc.indexOf('await flushOutbox()') < upc.indexOf('await pullCloudData()'));
+// c) Schrittweiser Download nach Cloud-Eingang, Gesamtabruf nur beim Start / auf ausdrücklichen Wunsch.
+assert.match(pull, /\.gte\('synced_at', sinceSyncedAt\)/);
+assert.match(pull, /\.eq\('booking_generation', generation\)/);
+assert.match(sync, /await pullBookings\(false, true\)/);
+// b) Anmeldefenster sofort, wenn der Server erreichbar ist und die Erneuerung scheitert.
+assert.ok(!/5 \* 60_000\)/.test(gate), 'kein 5-Minuten-Warten mehr');
+assert.match(gate, /refreshSession\(\)/);
+// Keine Cloud-Anfrage hängt ewig.
+assert.match(client, /REQUEST_TIMEOUT_MS = 120_000/);
+console.log('Upload robust: Kassenkonflikt hält nur die Kasse zurück, Einzelablehnung, echte Bereitschaft, Upload zuerst, schrittweiser Download, sofortige Anmeldung – OK');

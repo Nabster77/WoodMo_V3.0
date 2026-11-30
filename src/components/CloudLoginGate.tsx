@@ -3,6 +3,7 @@ import type { Session } from '@supabase/supabase-js';
 import { Loader2, LogIn, AlertTriangle } from 'lucide-react';
 import { supabase } from '@/lib/supabaseClient';
 import { readStoredAuthUser, type StoredAuthUser } from '@/lib/storedAuthSession';
+import { isReachable } from '@/hooks/useCloudSync';
 
 const ACCOUNT_DOMAIN = 'kasse.local';
 /** Ereignis, mit dem „Cloud neu anmelden“ (Startbildschirm) das Anmeldefenster öffnet. */
@@ -45,14 +46,24 @@ export function CloudLoginGate({ children }: Props) {
   }, []);
 
   // Ohne gültige Sitzung (gespeicherte Anmeldung, aber nicht erneuerbar) läuft die Kasse weiter, lädt aber nichts
-  // in die Cloud hoch. Nach 5 Minuten (danach alle 15 Minuten) wird das Anmeldefenster angeboten; „Später“ schließt es.
+  // in die Cloud hoch. 1.12.: Ist der Server erreichbar und klappt eine Erneuerung nicht, kommt das Anmeldefenster
+  // SOFORT (nicht erst nach 5 Minuten). Offline bleibt es zu (dann ist fehlende Erneuerung normal).
+  // „Später“ schließt es für 10 Minuten.
   const noSession = !!supabase && session === null;
+  const [snoozedUntil, setSnoozedUntil] = useState(0);
   useEffect(() => {
     if (!noSession) { setLoginOpen(false); return; }
-    const first = window.setTimeout(() => setLoginOpen(true), 5 * 60_000);
-    const repeat = window.setInterval(() => setLoginOpen(true), 15 * 60_000);
-    return () => { window.clearTimeout(first); window.clearInterval(repeat); };
-  }, [noSession]);
+    let cancelled = false;
+    const probe = async () => {
+      if (Date.now() < snoozedUntil || !(await isReachable())) return;
+      const refreshed = await supabase!.auth.refreshSession().catch(() => null);
+      if (cancelled || refreshed?.data.session) return;
+      setLoginOpen(true);
+    };
+    void probe();
+    const repeat = window.setInterval(() => { void probe(); }, 60_000);
+    return () => { cancelled = true; window.clearInterval(repeat); };
+  }, [noSession, snoozedUntil]);
   // „Cloud neu anmelden“ vom Startbildschirm: ohne Sitzung Anmeldefenster, mit Sitzung nur Erneuerung versuchen.
   useEffect(() => {
     const manual = () => {
@@ -75,7 +86,7 @@ export function CloudLoginGate({ children }: Props) {
     return (
       <div className="contents" key={stored.id}>
         {children(stored.email.toLowerCase() === `admin@${ACCOUNT_DOMAIN}`)}
-        {loginOpen && <LoginForm overlay onClose={() => setLoginOpen(false)} />}
+        {loginOpen && <LoginForm overlay onClose={() => { setLoginOpen(false); setSnoozedUntil(Date.now() + 10 * 60_000); }} />}
       </div>
     );
   }
