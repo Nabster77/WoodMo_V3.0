@@ -35,10 +35,6 @@ export interface DiagRow {
   command_sent_at: string | null;
   command_result: string | null;
   command_result_at: string | null;
-  device_no?: number | null;
-  env?: string | null;
-  archived_at?: string | null;
-  registered_at?: string | null;
 }
 export interface DiagHandlers {
   /** done=false: Befehl bleibt liegen und wird später erneut versucht (z. B. Kasse in Benutzung). */
@@ -130,9 +126,16 @@ export async function setDeviceLabel(label: string): Promise<void> {
   if (!name) throw new Error('Bitte einen Gerätenamen eingeben.');
   if (!supabase) { cacheDeviceLabel(name); return; }
   await registerOwnDevice(null);
-  const { data, error } = await supabase.rpc('rename_device', { p_device_id: getDeviceId(), p_label: name });
+  const { data: rows, error: listError } = await supabase.from(TABLE).select('device_id,label');
+  if (listError) throw new Error(listError.message);
+  const id = getDeviceId();
+  if (((rows ?? []) as NameRow[]).some((row) => row.device_id !== id && (row.label ?? '').trim().toLowerCase() === name.toLowerCase())) {
+    throw new Error(`Der Name „${name}“ ist schon an ein anderes Gerät vergeben.`);
+  }
+  const { error } = await supabase.from(TABLE).update({ label: name }).eq('device_id', id);
   if (error) throw new Error(error.message);
-  cacheDeviceLabel(typeof data === 'string' ? data : name);
+  cacheDeviceLabel(name);
+  if (registered) registered.label = name;
 }
 
 // ---- Letzte Fehler (ohne personenbezogene Daten, gekürzt) ----
@@ -249,40 +252,79 @@ export async function invokeGateway(body: Record<string, unknown>): Promise<Reco
   return data as Record<string, unknown>;
 }
 
-/** Einmalige Registrierung dieser Installation in der Geräteliste ihrer Umgebung.
+/** Einmalige Registrierung dieser Installation in der Geräteliste ihrer Umgebung – ohne Datenbankänderung.
  *  Gleiche ID erneut (zweiter Tab, installierte App, Neustart, Update) = dieselbe Zeile, kein neuer Zähler.
- *  Ein am Gerät schon gespeicherter Name bleibt bestehen; sonst vergibt die Cloud „Gerät N“. */
-let registered: { id: string; label: string; archived: boolean } | null = null;
-export async function registerOwnDevice(location: string | null): Promise<{ label: string; archived: boolean }> {
+ *  Vorhandene Namen bleiben; doppelte Namen werden unterscheidbar („Tablet“, „Tablet 1“, „Tablet 2“ …):
+ *  das älteste Gerät behält den Namen. Neue Geräte ohne Namen heißen „Gerät N“ (nächste freie Nummer). */
+let registered: { id: string; label: string } | null = null;
+type NameRow = { device_id: string; label: string | null; created_at?: string | null };
+function nextFree(base: string, taken: Set<string>, start: number): string {
+  for (let n = start; n < 10_000; n++) { const name = `${base} ${n}`.slice(0, 40); if (!taken.has(name.toLowerCase())) return name; }
+  return `${base} ${Date.now() % 10_000}`;
+}
+function isOlder(a: NameRow, b: NameRow): boolean {
+  const ta = a.created_at ? Date.parse(a.created_at) : 0;
+  const tb = b.created_at ? Date.parse(b.created_at) : 0;
+  return ta !== tb ? ta < tb : a.device_id < b.device_id;
+}
+/** Doppelten Namen auflösen: hat ein älteres Gerät denselben Namen, bekommt dieses Gerät die nächste freie Zahl. */
+async function resolveDuplicateName(id: string): Promise<string | null> {
+  if (!supabase) return null;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const { data, error } = await supabase.from(TABLE).select('device_id,label,created_at');
+    if (error || !data) return null;
+    const rows = data as NameRow[];
+    const own = rows.find((row) => row.device_id === id);
+    const name = (own?.label ?? '').trim();
+    if (!own || !name) return name || null;
+    const older = rows.some((row) => row.device_id !== id && (row.label ?? '').trim().toLowerCase() === name.toLowerCase() && isOlder(row, own));
+    if (!older) return name;
+    const taken = new Set(rows.filter((row) => row.device_id !== id).map((row) => (row.label ?? '').trim().toLowerCase()));
+    const base = name.replace(/ \d+$/, '') || name;
+    const fresh = nextFree(base, taken, 1);
+    const { error: updateError } = await supabase.from(TABLE).update({ label: fresh }).eq('device_id', id);
+    if (updateError) return name;
+  }
+  return null;
+}
+export async function registerOwnDevice(location: string | null): Promise<{ label: string }> {
   if (!supabase) throw new Error('Cloud ist nicht konfiguriert.');
   const id = getDeviceId();
   if (registered && registered.id === id) return registered;
   const mismatch = environmentMismatch();
   if (mismatch) throw new Error(mismatch);
-  const envInfo = getDeviceEnvironment();
-  const { data, error } = await supabase.rpc('register_device', {
-    p_device_id: id,
-    p_label: hasDeviceLabel() ? getDeviceLabel() : null,
-    p_location: location, p_app_version: APP_VERSION,
-    p_env: envInfo.env, p_update_source: envInfo.updateSource,
-  });
+  const { data: own, error } = await supabase.from(TABLE).select('device_id,label').eq('device_id', id).maybeSingle();
   if (error) throw new Error(error.message);
-  const row = (Array.isArray(data) ? data[0] : data) as { label?: string; archived?: boolean } | null;
-  const label = (row?.label ?? '').trim();
-  if (label) cacheDeviceLabel(label);
-  registered = { id, label: label || getDeviceLabel(), archived: row?.archived === true };
+  if (!own) {
+    const { data: all, error: listError } = await supabase.from(TABLE).select('device_id,label');
+    if (listError) throw new Error(listError.message);
+    const taken = new Set(((all ?? []) as NameRow[]).map((row) => (row.label ?? '').trim().toLowerCase()));
+    let label = hasDeviceLabel() ? getDeviceLabel() : '';
+    if (!label) {
+      const highest = ((all ?? []) as NameRow[]).reduce((max, row) => {
+        const match = /^Gerät (\d+)$/i.exec((row.label ?? '').trim());
+        return match ? Math.max(max, Number(match[1])) : max;
+      }, 0);
+      label = nextFree('Gerät', taken, highest + 1);
+    } else if (taken.has(label.toLowerCase())) {
+      label = nextFree(label.replace(/ \d+$/, '') || label, taken, 1);
+    }
+    // 'ready' darf jedes Gerät anlegen (alte und neue Datenbankregel); der nächste Abgleich stellt auf AN.
+    const { error: insertError } = await supabase.from(TABLE).insert({
+      device_id: id, label, location, app_version: APP_VERSION, mode: 'ready', reported_at: new Date().toISOString(),
+    });
+    if (insertError && !/duplicate|23505/i.test(insertError.message)) throw new Error(insertError.message);
+  } else if (!(own as NameRow).label?.trim() && hasDeviceLabel()) {
+    await supabase.from(TABLE).update({ label: getDeviceLabel() }).eq('device_id', id);
+  }
+  // Gleichzeitige Registrierungen: Namensgleichheit nachträglich auflösen (ältestes Gerät behält den Namen).
+  const label = (await resolveDuplicateName(id)) ?? getDeviceLabel();
+  cacheDeviceLabel(label);
+  registered = { id, label };
   return registered;
 }
 /** Alter Name bleibt für Aufrufer erhalten. */
 export async function ensureOwnRow(location: string | null): Promise<void> { await registerOwnDevice(location); }
-
-/** Archivieren/Reaktivieren: nur der Listeneintrag. Buchungen, Kassen und Warteschlange bleiben unberührt. */
-export async function setDeviceArchived(deviceId: string, archived: boolean): Promise<void> {
-  if (!supabase) throw new Error('Cloud ist nicht konfiguriert.');
-  const { data, error } = await supabase.rpc('set_device_archived', { p_device_id: deviceId, p_archived: archived });
-  if (error) throw new Error(error.message);
-  if (data !== true) throw new Error('Gerät nicht gefunden.');
-}
 
 /** Dieses Gerät ausschalten: nur mit Administrator- oder Verwaltungspasswort, über den Diagnose-Dienst. */
 export async function disableOwnDevice(password: string, location: string | null): Promise<void> {
@@ -340,8 +382,9 @@ export async function diagnosticsTick(ctx: DiagContext, handlers: DiagHandlers):
     await registerOwnDevice(ctx.location);
     return;
   }
-  // Name kommt aus der Cloud (zentral eindeutig); lokal nur mitführen.
-  if (typeof (row as DiagRow).label === 'string' && (row as DiagRow).label.trim()) cacheDeviceLabel((row as DiagRow).label);
+  // Name kommt aus der Cloud; einmal je Start doppelte Namen auflösen, dann lokal mitführen.
+  if (!registered) { try { await registerOwnDevice(ctx.location); } catch { /* nächster Durchlauf */ } }
+  else if (typeof (row as DiagRow).label === 'string' && (row as DiagRow).label.trim()) cacheDeviceLabel((row as DiagRow).label);
   const current = row as DiagRow;
   // Remote-Änderungen übernehmen: nur 'on' (mit Passwort gesetzt) oder 'off'/'ready' vom PC.
   if (current.mode === 'off' && mode !== 'off') {

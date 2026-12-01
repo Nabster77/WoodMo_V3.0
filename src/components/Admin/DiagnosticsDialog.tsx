@@ -1,7 +1,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import { Activity, X, Loader2, Check, ChevronDown, ChevronUp } from 'lucide-react';
 import {
-  DIAG_EVENT, DIAG_ONLINE_WINDOW_MS, invokeGateway, enableOwnDevice, getDeviceId, getDeviceLabel, hasDeviceLabel, getDiagMode, listDevices, setDeviceArchived, getDeviceEnvironment,
+  DIAG_EVENT, DIAG_ONLINE_WINDOW_MS, invokeGateway, enableOwnDevice, getDeviceId, getDeviceLabel, hasDeviceLabel, getDiagMode, listDevices, cleanupStaleDevices, getDeviceEnvironment,
   resetFolderCache, sendRemoteCommand, setDeviceLabel, disableOwnDevice, setRemoteMode, verifyDiagnosticsPassword,
   type DiagCommand, type DiagMode, type DiagRow,
 } from '@/lib/diagnostics';
@@ -222,7 +222,7 @@ export function DiagnosticsDialog({ location, onClose }: { location: string | nu
         <div className="space-y-2">
           <h3 className="text-sm font-bold uppercase tracking-wide text-slate-500">Geräte</h3>
           {(() => {
-            const active = rows.filter((row) => !row.archived_at);
+            const active = rows;
             const online = active.filter((row) => row.mode !== 'off' && ago(row.reported_at).online).length;
             return <p className="text-sm text-slate-600 dark:text-slate-300">{getDeviceEnvironment().env === 'live' ? 'Live' : 'Test'}: {active.length} registrierte Geräte, davon {online} online.</p>;
           })()}
@@ -242,7 +242,7 @@ export function DiagnosticsDialog({ location, onClose }: { location: string | nu
               </button>
             );
           })()}
-          {rows.filter((row) => row.device_id !== myId && !row.archived_at).map((row) => {
+          {rows.filter((row) => row.device_id !== myId).map((row) => {
             const seenRaw = ago(row.reported_at);
             const seen = { ...seenRaw, online: seenRaw.online && row.mode !== 'off' };
             const own = row.device_id === myId;
@@ -283,10 +283,6 @@ export function DiagnosticsDialog({ location, onClose }: { location: string | nu
                         onClick={() => void guarded(() => setRemoteMode(row.device_id, 'off', password), `${row.label || 'Gerät'}: ausgeschaltet.`, true)}
                         className="min-h-10 rounded-lg bg-slate-700 px-3 text-xs font-bold text-white">Ausschalten</button>
                     )}
-                    <button type="button" disabled={busy}
-                      onClick={() => { if (!window.confirm(`${row.label || 'Gerät'} archivieren?\nNur der Listeneintrag wird ausgeblendet. Buchungen, Kassen und Warteschlange bleiben erhalten.`)) return;
-                        void guarded(() => setDeviceArchived(row.device_id, true), `${row.label || 'Gerät'} archiviert.`, true); }}
-                      className="min-h-10 rounded-lg bg-slate-600 px-3 text-xs font-bold text-white">Archivieren</button>
                     {FOLDER_TOOLS_ENABLED && row.mode === 'on' && seen.online && (
                       <button type="button" disabled={busy} onClick={() => setRemoteFolder({ id: row.device_id, name: row.label || 'Gerät' })}
                         className="min-h-10 rounded-lg bg-blue-600 px-3 text-xs font-bold text-white">Ordner öffnen</button>
@@ -312,23 +308,12 @@ export function DiagnosticsDialog({ location, onClose }: { location: string | nu
               </div>
             );
           })}
-          {(() => {
-            const archived = rows.filter((row) => !!row.archived_at);
-            if (archived.length === 0) return null;
-            return (
-              <details className="rounded-xl border border-slate-300 p-3 text-sm dark:border-slate-700">
-                <summary className="cursor-pointer font-bold">Archiv ({archived.length})</summary>
-                {archived.map((row) => (
-                  <div key={row.device_id} className="mt-2 flex items-center justify-between gap-2">
-                    <span>{row.label || 'Gerät'} · zuletzt {ago(row.reported_at).text}</span>
-                    <button type="button" disabled={busy}
-                      onClick={() => void guarded(() => setDeviceArchived(row.device_id, false), `${row.label || 'Gerät'} reaktiviert.`, true)}
-                      className="min-h-9 rounded-lg bg-emerald-600 px-3 text-xs font-bold text-white">Reaktivieren</button>
-                  </div>
-                ))}
-              </details>
-            );
-          })()}
+          <button type="button" disabled={busy}
+            onClick={() => { if (!window.confirm('Einträge entfernen, die seit über 24 Stunden nichts gemeldet haben?\nNur die Geräteliste; Buchungen, Kassen und Warteschlangen bleiben erhalten.')) return;
+              void guarded(async () => { const removed = await cleanupStaleDevices(password); setMessage({ ok: true, text: removed > 0 ? `${removed} alte Einträge entfernt.` : 'Keine alten Einträge vorhanden.' }); }, 'Alte Einträge geprüft.', true); }}
+            className="flex min-h-10 items-center gap-1.5 rounded-lg bg-slate-700 px-3 text-xs font-bold text-white">
+            Alte Einträge entfernen (über 24 Std. ohne Meldung)
+          </button>
           <button type="button" disabled={busy}
             onClick={() => void (async () => {
               await refresh();
