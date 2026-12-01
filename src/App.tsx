@@ -393,7 +393,9 @@ export default function App({ adminStartup = false }: { adminStartup?: boolean }
       // ohne angemeldeten Benutzer ist erlaubt. Sonst bleibt der Befehl in der Warteschlange und wird beim
       // nächsten Durchlauf erneut geprüft. Buchungen liegen dauerhaft im Gerätespeicher, ein Neuladen verliert nichts.
       let loggedIn = !!currentStaff; // Verwaltungs-Anmeldung ohne Kassen-Benutzer gilt als abgemeldet
-      const idle = !updatePhase && !updateBusy.current;
+      // 1.12.: Steht nur das Fenster „Update verfügbar“ offen (Phase 'offer'), gilt das Gerät als frei – der Fernbefehl übernimmt
+      // die Entscheidung („Jetzt installieren“). Läuft schon ein Update-Schritt, wartet der Befehl weiter.
+      const idle = (!updatePhase || updatePhase === 'offer') && !updateBusy.current;
       // 27.11.: Steht der angemeldete Benutzer auf dem Startbildschirm (kein Kassenfenster offen), meldet der Fernbefehl ihn selbst ab,
       // damit das Update nicht an einer vergessenen Anmeldung hängt. Kassensitzung, Buchungen und Anfangsbestand bleiben unberührt.
       // Steht er noch in Kasse/Verwaltung/Journal, wartet der Befehl wie bisher.
