@@ -62,7 +62,8 @@ export function InitialSyncDialog({ phase, version, installedVersion, notes, rea
         {phase === 'syncing' && <div role="status" className="space-y-1">
           <p className="flex items-center gap-2 font-semibold"><span aria-hidden className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-emerald-600 border-t-transparent" />Kassendaten werden abgeglichen …</p>
           <p className="text-sm tabular-nums">{syncProgressText(progress)}</p>
-          <p className="text-xs text-slate-500">Die App arbeitet noch. Bitte warten und das Fenster nicht schließen. Bei vielen Buchungen kann das einige Minuten dauern.</p>
+          <p className="text-xs text-slate-500">Die App arbeitet noch. Bei vielen Buchungen kann das einige Minuten dauern. „Abbrechen“ verschiebt nur das Update: die Buchungen bleiben gespeichert und werden im Hintergrund weiter übertragen.</p>
+          <div className="flex justify-end"><button type="button" onClick={onDismiss} className="min-h-11 rounded-xl border px-4">Abbrechen – weiterarbeiten</button></div>
         </div>}
         {phase === 'synced' && <div role="status" className="space-y-1">
           <p className="font-semibold">Cloud-Synchronisierung erfolgreich</p>
