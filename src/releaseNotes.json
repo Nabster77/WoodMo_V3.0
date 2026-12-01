@@ -1,9 +1,10 @@
 {
-  "title": "WOODMO Update: Weniger Datenverbrauch",
+  "title": "WOODMO Update 3.48: Geräte-Diagnose und Gerätenamen",
   "notes": [
-    "Verkäufe gehen weiterhin sofort in die Cloud – daran ändert sich nichts.",
-    "Weniger Datenverbrauch: Artikelkatalog und bereits bekannte offene Kassen werden nur noch alle 5 Minuten neu geladen statt alle 30 Sekunden; das Stornojournal alle 2 Minuten.",
-    "Beim Hochladen wird für die Kassenprüfung nur noch der Status gelesen statt der ganzen Kasse.",
-    "„Sync Cloud“ lädt alles sofort frisch, wenn man nicht warten möchte."
+    "Enthält alles aus 3.47.1 (weniger Daten, stabilere Übertragung, begrenzter Speicher).",
+    "Diagnose ist standardmäßig AN; AUS nur in der Verwaltung mit Sicherheitsabfrage.",
+    "„Status abfragen“, „Neu laden“ und „Jetzt updaten“ aus der Ferne reagieren in wenigen Sekunden.",
+    "Jedes Gerät hat einen eindeutigen Namen (neue Geräte: „Gerät 1“, „Gerät 2“ …); doppelte Namen werden abgelehnt.",
+    "Diagnose-Fenster schließt nicht mehr beim Markieren von Text."
   ]
 }
