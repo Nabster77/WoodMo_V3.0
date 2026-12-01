@@ -35,6 +35,10 @@ export interface DiagRow {
   command_sent_at: string | null;
   command_result: string | null;
   command_result_at: string | null;
+  device_no?: number | null;
+  env?: string | null;
+  archived_at?: string | null;
+  registered_at?: string | null;
 }
 export interface DiagHandlers {
   /** done=false: Befehl bleibt liegen und wird später erneut versucht (z. B. Kasse in Benutzung). */
@@ -68,6 +72,35 @@ function storeMode(mode: DiagMode): void {
   writeStore(MODE_KEY, mode);
   notify();
 }
+// ---- Umgebung (Live/Test) dauerhaft je Installation ----
+const ENV_KEY = 'woodmo-device-env';
+export interface DeviceEnvironment { env: 'live' | 'test'; supabaseUrl: string; updateSource: string; since: number }
+function buildEnvironment(): DeviceEnvironment {
+  const supabaseUrl = String(import.meta.env?.VITE_SUPABASE_URL ?? '').replace(/\/+$/, '');
+  const live = supabaseUrl.includes('tulndunkpsynkbbebenf') && !/test/i.test(APP_VERSION);
+  const base = typeof window === 'undefined' ? '' : window.location.origin + (import.meta.env?.BASE_URL ?? '/');
+  return { env: live ? 'live' : 'test', supabaseUrl, updateSource: base, since: Date.now() };
+}
+/** Gespeicherte Zuordnung; beim ersten Start einmalig angelegt und danach bei Neustarts und Updates verwendet. */
+export function getDeviceEnvironment(): DeviceEnvironment {
+  const current = buildEnvironment();
+  try {
+    const stored = JSON.parse(readStore(ENV_KEY) ?? 'null') as DeviceEnvironment | null;
+    if (stored && (stored.env === 'live' || stored.env === 'test') && stored.supabaseUrl) return stored;
+  } catch { /* neu anlegen */ }
+  writeStore(ENV_KEY, JSON.stringify(current));
+  return current;
+}
+/** Passt die laufende App noch zur gespeicherten Umgebung? Sonst wird nicht in eine fremde Geräteliste registriert. */
+export function environmentMismatch(): string | null {
+  const stored = getDeviceEnvironment();
+  const current = buildEnvironment();
+  if (stored.supabaseUrl !== current.supabaseUrl) {
+    return `Diese Installation gehört zu ${stored.env === 'live' ? 'Live' : 'Test'} (${stored.supabaseUrl}), die App spricht aber mit ${current.supabaseUrl}. Geräteregistrierung angehalten.`;
+  }
+  return null;
+}
+
 export function getDeviceId(): string {
   const existing = readStore(ID_KEY);
   if (existing && existing.length >= 8) return existing;
@@ -87,9 +120,19 @@ export function getDeviceLabel(): string {
 export function hasDeviceLabel(): boolean {
   return (readStore(LABEL_KEY) ?? '').trim().length > 0;
 }
-export function setDeviceLabel(label: string): void {
+function cacheDeviceLabel(label: string): void {
   writeStore(LABEL_KEY, label.trim().slice(0, 40));
   notify();
+}
+/** Umbenennen: zentral geprüft (Name darf nicht schon an ein anderes Gerät vergeben sein), dann lokal gemerkt. */
+export async function setDeviceLabel(label: string): Promise<void> {
+  const name = label.trim().slice(0, 40);
+  if (!name) throw new Error('Bitte einen Gerätenamen eingeben.');
+  if (!supabase) { cacheDeviceLabel(name); return; }
+  await registerOwnDevice(null);
+  const { data, error } = await supabase.rpc('rename_device', { p_device_id: getDeviceId(), p_label: name });
+  if (error) throw new Error(error.message);
+  cacheDeviceLabel(typeof data === 'string' ? data : name);
 }
 
 // ---- Letzte Fehler (ohne personenbezogene Daten, gekürzt) ----
@@ -206,18 +249,39 @@ export async function invokeGateway(body: Record<string, unknown>): Promise<Reco
   return data as Record<string, unknown>;
 }
 
-export async function ensureOwnRow(location: string | null): Promise<void> {
+/** Einmalige Registrierung dieser Installation in der Geräteliste ihrer Umgebung.
+ *  Gleiche ID erneut (zweiter Tab, installierte App, Neustart, Update) = dieselbe Zeile, kein neuer Zähler.
+ *  Ein am Gerät schon gespeicherter Name bleibt bestehen; sonst vergibt die Cloud „Gerät N“. */
+let registered: { id: string; label: string; archived: boolean } | null = null;
+export async function registerOwnDevice(location: string | null): Promise<{ label: string; archived: boolean }> {
   if (!supabase) throw new Error('Cloud ist nicht konfiguriert.');
   const id = getDeviceId();
-  const { data, error } = await supabase.from(TABLE).select('device_id').eq('device_id', id).maybeSingle();
-  if (error) throw new Error(error.message);
-  if (data) return;
-  const mode = getDiagMode();
-  const { error: insertError } = await supabase.from(TABLE).insert({
-    device_id: id, label: getDeviceLabel(), location, app_version: APP_VERSION,
-    mode: mode, reported_at: new Date().toISOString(),
+  if (registered && registered.id === id) return registered;
+  const mismatch = environmentMismatch();
+  if (mismatch) throw new Error(mismatch);
+  const envInfo = getDeviceEnvironment();
+  const { data, error } = await supabase.rpc('register_device', {
+    p_device_id: id,
+    p_label: hasDeviceLabel() ? getDeviceLabel() : null,
+    p_location: location, p_app_version: APP_VERSION,
+    p_env: envInfo.env, p_update_source: envInfo.updateSource,
   });
-  if (insertError) throw new Error(insertError.message);
+  if (error) throw new Error(error.message);
+  const row = (Array.isArray(data) ? data[0] : data) as { label?: string; archived?: boolean } | null;
+  const label = (row?.label ?? '').trim();
+  if (label) cacheDeviceLabel(label);
+  registered = { id, label: label || getDeviceLabel(), archived: row?.archived === true };
+  return registered;
+}
+/** Alter Name bleibt für Aufrufer erhalten. */
+export async function ensureOwnRow(location: string | null): Promise<void> { await registerOwnDevice(location); }
+
+/** Archivieren/Reaktivieren: nur der Listeneintrag. Buchungen, Kassen und Warteschlange bleiben unberührt. */
+export async function setDeviceArchived(deviceId: string, archived: boolean): Promise<void> {
+  if (!supabase) throw new Error('Cloud ist nicht konfiguriert.');
+  const { data, error } = await supabase.rpc('set_device_archived', { p_device_id: deviceId, p_archived: archived });
+  if (error) throw new Error(error.message);
+  if (data !== true) throw new Error('Gerät nicht gefunden.');
 }
 
 /** Dieses Gerät ausschalten: nur mit Administrator- oder Verwaltungspasswort, über den Diagnose-Dienst. */
@@ -273,9 +337,11 @@ export async function diagnosticsTick(ctx: DiagContext, handlers: DiagHandlers):
   const { data: row, error } = await supabase.from(TABLE).select('*').eq('device_id', id).maybeSingle();
   if (error) throw new Error(error.message);
   if (!row) {
-    await ensureOwnRow(ctx.location);
+    await registerOwnDevice(ctx.location);
     return;
   }
+  // Name kommt aus der Cloud (zentral eindeutig); lokal nur mitführen.
+  if (typeof (row as DiagRow).label === 'string' && (row as DiagRow).label.trim()) cacheDeviceLabel((row as DiagRow).label);
   const current = row as DiagRow;
   // Remote-Änderungen übernehmen: nur 'on' (mit Passwort gesetzt) oder 'off'/'ready' vom PC.
   if (current.mode === 'off' && mode !== 'off') {
@@ -289,7 +355,7 @@ export async function diagnosticsTick(ctx: DiagContext, handlers: DiagHandlers):
     current.mode = 'on';
   }
   const base = {
-    label: getDeviceLabel(), location: ctx.location, app_version: APP_VERSION,
+    location: ctx.location, app_version: APP_VERSION,
     reported_at: new Date().toISOString(),
   };
   const report = await buildReport(ctx);

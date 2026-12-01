@@ -1,7 +1,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import { Activity, X, Loader2, Check, ChevronDown, ChevronUp } from 'lucide-react';
 import {
-  DIAG_EVENT, DIAG_ONLINE_WINDOW_MS, invokeGateway, enableOwnDevice, getDeviceId, getDeviceLabel, hasDeviceLabel, getDiagMode, listDevices, cleanupStaleDevices,
+  DIAG_EVENT, DIAG_ONLINE_WINDOW_MS, invokeGateway, enableOwnDevice, getDeviceId, getDeviceLabel, hasDeviceLabel, getDiagMode, listDevices, setDeviceArchived, getDeviceEnvironment,
   resetFolderCache, sendRemoteCommand, setDeviceLabel, disableOwnDevice, setRemoteMode, verifyDiagnosticsPassword,
   type DiagCommand, type DiagMode, type DiagRow,
 } from '@/lib/diagnostics';
@@ -118,7 +118,7 @@ export function DiagnosticsDialog({ location, onClose }: { location: string | nu
     try {
       await verifyDiagnosticsPassword(password);
       setUnlocked(true);
-      try { await cleanupStaleDevices(password); await refresh(); } catch { /* Anzeige blendet Veraltetes ohnehin aus */ }
+      await refresh();
     } catch (error) {
       setPassword('');
       setMessage({ ok: false, text: error instanceof Error ? error.message : 'Passwort nicht geprüft.' });
@@ -186,9 +186,9 @@ export function DiagnosticsDialog({ location, onClose }: { location: string | nu
             <label htmlFor="diag-device-name" className="block text-xs font-semibold">Gerätename{!hasDeviceLabel() ? ' – bitte vergeben (z. B. „Tablet Bregenz“)' : ''}</label>
             <div className="mt-1 flex gap-2">
               <input id="diag-device-name" value={label} maxLength={40} onChange={(event) => setLabel(event.target.value)}
-                onKeyDown={(event) => { if (event.key === 'Enter') { setDeviceLabel(label); setMessage({ ok: true, text: 'Gerätename gespeichert.' }); } }}
+                onKeyDown={(event) => { if (event.key === 'Enter') void guarded(async () => { await setDeviceLabel(label); }, 'Gerätename gespeichert.', false); }}
                 className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-sm dark:border-slate-600 dark:bg-slate-800" />
-              <button type="button" onClick={() => { setDeviceLabel(label); setMessage({ ok: true, text: 'Gerätename gespeichert.' }); }}
+              <button type="button" onClick={() => void guarded(async () => { await setDeviceLabel(label); }, 'Gerätename gespeichert.', false)}
                 className="rounded-lg bg-blue-600 px-3 py-2 text-sm font-bold text-white">Speichern</button>
             </div>
           </div>
@@ -221,7 +221,11 @@ export function DiagnosticsDialog({ location, onClose }: { location: string | nu
 
         <div className="space-y-2">
           <h3 className="text-sm font-bold uppercase tracking-wide text-slate-500">Geräte</h3>
-          {rows.filter((row) => row.device_id !== myId && ago(row.reported_at).online).length === 0 && <p className="text-sm text-slate-500">Kein weiteres Gerät aktiv.</p>}
+          {(() => {
+            const active = rows.filter((row) => !row.archived_at);
+            const online = active.filter((row) => row.mode !== 'off' && ago(row.reported_at).online).length;
+            return <p className="text-sm text-slate-600 dark:text-slate-300">{getDeviceEnvironment().env === 'live' ? 'Live' : 'Test'}: {active.length} registrierte Geräte, davon {online} online.</p>;
+          })()}
           {(() => {
             // 28.11.: Ein Knopf für alle: Geräte auf AN, online und mit älterer Version bekommen das Update; angemeldete Benutzer werden dort abgemeldet.
             const targets = latest ? rows.filter((row) => row.device_id !== myId && row.mode === 'on' && ago(row.reported_at).online && row.app_version !== latest && row.pending_command !== 'update-install') : [];
@@ -238,8 +242,9 @@ export function DiagnosticsDialog({ location, onClose }: { location: string | nu
               </button>
             );
           })()}
-          {rows.filter((row) => row.device_id !== myId && ago(row.reported_at).online).map((row) => {
-            const seen = ago(row.reported_at);
+          {rows.filter((row) => row.device_id !== myId && !row.archived_at).map((row) => {
+            const seenRaw = ago(row.reported_at);
+            const seen = { ...seenRaw, online: seenRaw.online && row.mode !== 'off' };
             const own = row.device_id === myId;
             return (
               <div key={row.device_id} className="space-y-2 rounded-xl border border-slate-300 p-3 text-sm dark:border-slate-700">
@@ -278,6 +283,10 @@ export function DiagnosticsDialog({ location, onClose }: { location: string | nu
                         onClick={() => void guarded(() => setRemoteMode(row.device_id, 'off', password), `${row.label || 'Gerät'}: ausgeschaltet.`, true)}
                         className="min-h-10 rounded-lg bg-slate-700 px-3 text-xs font-bold text-white">Ausschalten</button>
                     )}
+                    <button type="button" disabled={busy}
+                      onClick={() => { if (!window.confirm(`${row.label || 'Gerät'} archivieren?\nNur der Listeneintrag wird ausgeblendet. Buchungen, Kassen und Warteschlange bleiben erhalten.`)) return;
+                        void guarded(() => setDeviceArchived(row.device_id, true), `${row.label || 'Gerät'} archiviert.`, true); }}
+                      className="min-h-10 rounded-lg bg-slate-600 px-3 text-xs font-bold text-white">Archivieren</button>
                     {FOLDER_TOOLS_ENABLED && row.mode === 'on' && seen.online && (
                       <button type="button" disabled={busy} onClick={() => setRemoteFolder({ id: row.device_id, name: row.label || 'Gerät' })}
                         className="min-h-10 rounded-lg bg-blue-600 px-3 text-xs font-bold text-white">Ordner öffnen</button>
@@ -304,21 +313,28 @@ export function DiagnosticsDialog({ location, onClose }: { location: string | nu
             );
           })}
           {(() => {
-            const hidden = rows.filter((row) => row.device_id !== myId && !ago(row.reported_at).online).length;
-            return hidden > 0 ? <p className="text-xs text-slate-500">{hidden} nicht aktive{hidden === 1 ? 's Gerät' : ' Geräte'} ausgeblendet. „Aktualisieren“ entfernt Einträge, die seit über 24 Stunden nichts gemeldet haben.</p> : null;
+            const archived = rows.filter((row) => !!row.archived_at);
+            if (archived.length === 0) return null;
+            return (
+              <details className="rounded-xl border border-slate-300 p-3 text-sm dark:border-slate-700">
+                <summary className="cursor-pointer font-bold">Archiv ({archived.length})</summary>
+                {archived.map((row) => (
+                  <div key={row.device_id} className="mt-2 flex items-center justify-between gap-2">
+                    <span>{row.label || 'Gerät'} · zuletzt {ago(row.reported_at).text}</span>
+                    <button type="button" disabled={busy}
+                      onClick={() => void guarded(() => setDeviceArchived(row.device_id, false), `${row.label || 'Gerät'} reaktiviert.`, true)}
+                      className="min-h-9 rounded-lg bg-emerald-600 px-3 text-xs font-bold text-white">Reaktivieren</button>
+                  </div>
+                ))}
+              </details>
+            );
           })()}
           <button type="button" disabled={busy}
             onClick={() => void (async () => {
-              if (unlocked && password.trim()) { try { await cleanupStaleDevices(password); } catch { /* nur Anzeige */ } }
               await refresh();
             })()}
             className="flex min-h-10 items-center gap-1.5 rounded-lg bg-slate-700 px-3 text-xs font-bold text-white">
             {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : null} Aktualisieren
-          </button>
-          <button type="button" disabled={busy}
-            onClick={() => void guarded(async () => { const removed = await cleanupStaleDevices(password); setMessage({ ok: true, text: removed > 0 ? `${removed} alte Einträge entfernt.` : 'Keine alten Einträge vorhanden.' }); }, 'Alte Einträge geprüft.', true)}
-            className="flex min-h-10 items-center gap-1.5 rounded-lg bg-slate-700 px-3 text-xs font-bold text-white">
-            Alte Einträge jetzt entfernen
           </button>
         </div>
       </section>
