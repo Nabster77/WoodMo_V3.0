@@ -1,9 +1,11 @@
 {
-  "title": "WOODMO Update: Weniger Datenverbrauch",
+  "title": "WOODMO Update 3.47.1: Weniger Daten, stabilere Übertragung",
   "notes": [
     "Verkäufe gehen weiterhin sofort in die Cloud – daran ändert sich nichts.",
-    "Weniger Datenverbrauch: Artikelkatalog und bereits bekannte offene Kassen werden nur noch alle 5 Minuten neu geladen statt alle 30 Sekunden; das Stornojournal alle 2 Minuten.",
-    "Beim Hochladen wird für die Kassenprüfung nur noch der Status gelesen statt der ganzen Kasse.",
-    "„Sync Cloud“ lädt alles sofort frisch, wenn man nicht warten möchte."
+    "Daten, die aus der Cloud kommen, werden nicht mehr erneut hochgeladen (keine unnötigen „wartend“-Einträge mehr).",
+    "Weniger Datenverbrauch: Artikelkatalog und bekannte offene Kassen alle 5 Minuten statt alle 30 Sekunden, Stornojournal alle 2 Minuten.",
+    "Das Gerät hält nur noch die aktuellen Tage lokal; die Cloud behält alles. Verhindert vollen Speicher.",
+    "Beim Update-Abgleich gibt es „Abbrechen – weiterarbeiten“; die Buchungen werden im Hintergrund weiter übertragen.",
+    "„Sync Cloud“ lädt alles sofort frisch."
   ]
 }
