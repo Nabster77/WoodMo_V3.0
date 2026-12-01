@@ -264,6 +264,19 @@ function isRowDataError(error: unknown): boolean {
   return /^(22|23|P0)/.test(code);
 }
 
+/** 1.12. (3.47): Für die Konfliktprüfung reichen die Statusfelder – nicht die ganze Kasse mit allen Aktivitäten
+ * (die offene Kasse wächst im Lauf des Tages und wurde sonst bei jedem Upload-Durchlauf komplett geladen). */
+const SESSION_STATUS_SELECT = 'id,location,closed:data->closed,discarded:data->discarded,closedAt:data->closedAt,' +
+  'dailyCloseFinalizedAt:data->dailyCloseFinalizedAt,snapshotAt:data->dailyCloseSnapshot->finalizedAt';
+
+function statusAsData(row: Record<string, unknown>): Record<string, unknown> {
+  return {
+    closed: row.closed, discarded: row.discarded, closedAt: row.closedAt,
+    dailyCloseFinalizedAt: row.dailyCloseFinalizedAt,
+    dailyCloseSnapshot: row.snapshotAt != null ? { finalizedAt: row.snapshotAt } : undefined,
+  };
+}
+
 function isActiveSession(row: OutboxEntry['row']): boolean {
   const session = row.data as Record<string, unknown> | undefined;
   return !!session && session.closed !== true && session.discarded !== true &&
@@ -307,12 +320,12 @@ async function uploadQueuedBatch(): Promise<number> {
   if (openingSessions.length) {
     const { data: sameCloud, error: sameError } = await supabase
       .from('pos_cash_sessions')
-      .select('id,data')
+      .select(SESSION_STATUS_SELECT)
       .in('id', openingSessions.map((row) => row.id));
     if (sameError) throw sameError;
-    const closedInCloud = new Set((sameCloud ?? [])
-      .filter((row) => !isActiveSession({ id: row.id, booking_generation: 0, location: '', data: row.data }))
-      .map((row) => row.id as string));
+    const closedInCloud = new Set(((sameCloud ?? []) as unknown as Record<string, unknown>[])
+      .filter((row) => !isActiveSession({ id: String(row.id), booking_generation: 0, location: '', data: statusAsData(row) }))
+      .map((row) => String(row.id)));
     if (closedInCloud.size) {
       const tx = db.transaction([STORE, QUARANTINE_STORE], 'readwrite');
       const writeStore = tx.objectStore(STORE);
@@ -343,13 +356,15 @@ async function uploadQueuedBatch(): Promise<number> {
     if (openingSessions.some((row) => row.booking_generation !== generation)) {
       throw new Error('Unterschiedliche Buchungs-Generationen in der Offline-Warteschlange. Reset-Abgleich erforderlich.');
     }
-    const { data: cloudSessions, error: readError } = await supabase
+    const { data: cloudStatus, error: readError } = await supabase
       .from('pos_cash_sessions')
-      .select('id,location,data')
+      .select(SESSION_STATUS_SELECT)
       .eq('booking_generation', generation)
       .in('location', locations)
       .eq('data->>closed', 'false');
     if (readError) throw readError;
+    const cloudSessions = ((cloudStatus ?? []) as unknown as Record<string, unknown>[])
+      .map((row) => ({ id: String(row.id), location: String(row.location), data: statusAsData(row) }));
     const queuedSessions = [...latestSession.values()];
     for (const opening of openingSessions) {
       const otherLocal = openingSessions.find((row) => row.id !== opening.id && row.location === opening.location);

@@ -67,4 +67,7 @@ const regFn = pull.slice(pull.indexOf('export async function fetchRegisterSessio
 assert.ok(!/select\('data'\)|data->dailyCloseSnapshot[,']/.test(regFn.slice(0, regFn.indexOf('.eq('))), 'kein Schnappschuss im Statusabruf');
 const app = read('src/App.tsx');
 assert.match(app, /navigator\.onLine && !checkedOk\) check\(\)/, 'Kassenprüfung im Update-Fenster nur bis zum Erfolg');
+// j) 3.47: Konfliktprüfung im Upload lädt nur Statusfelder der Kassen, nicht die ganze offene Kasse.
+assert.ok(!/select\('id,location,data'\)|select\('id,data'\)/.test(upload), 'keine ganzen Kassen im Upload-Durchlauf');
+assert.match(outbox, /SESSION_STATUS_SELECT = 'id,location,closed:data->closed/);
 console.log('Upload robust: Kassenkonflikt hält nur die Kasse zurück, Einzelablehnung, echte Bereitschaft, Upload zuerst, schrittweiser Download, sofortige Anmeldung, sparsame Kassenabrufe – OK');
