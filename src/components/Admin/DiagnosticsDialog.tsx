@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useRef } from 'react';
 import { Activity, X, Loader2, Check, ChevronDown, ChevronUp } from 'lucide-react';
 import {
   DIAG_EVENT, DIAG_ONLINE_WINDOW_MS, invokeGateway, enableOwnDevice, getDeviceId, getDeviceLabel, hasDeviceLabel, getDiagMode, listDevices, cleanupStaleDevices, getDeviceEnvironment,
@@ -66,6 +66,8 @@ function summary(report: Record<string, unknown> | null): string[] {
 export function DiagnosticsDialog({ location, onClose }: { location: string | null; onClose: () => void }) {
   const mode = useMode();
   const myId = getDeviceId();
+  // Nur schließen, wenn Klick auf dem dunklen Hintergrund begann UND endete (Text markieren schließt nicht mehr).
+  const downOnBackdrop = useRef(false);
   const [label, setLabel] = useState(getDeviceLabel());
   const [latest, setLatest] = useState<string | null>(null);
   useEffect(() => {
@@ -147,7 +149,7 @@ export function DiagnosticsDialog({ location, onClose }: { location: string | nu
 
   if (!unlocked) {
     return (
-      <div className="fixed inset-0 z-[70] grid place-items-center overflow-y-auto bg-black/65 p-4 backdrop-blur-[2px]" onClick={onClose}
+      <div className="fixed inset-0 z-[70] grid place-items-center overflow-y-auto bg-black/65 p-4 backdrop-blur-[2px]" onMouseDown={(event) => { downOnBackdrop.current = event.target === event.currentTarget; }} onClick={(event) => { if (downOnBackdrop.current && event.target === event.currentTarget) onClose(); downOnBackdrop.current = false; }}
         onKeyDown={(event) => { if (event.key === 'Escape') onClose(); }}>
         <section role="dialog" aria-modal="true" aria-labelledby="woodmo-diag-gate" onClick={(event) => event.stopPropagation()}
           className="w-full max-w-sm space-y-4 rounded-2xl border border-slate-300 bg-white p-5 text-slate-900 shadow-xl dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100">
@@ -170,7 +172,7 @@ export function DiagnosticsDialog({ location, onClose }: { location: string | nu
   }
 
   return (
-    <div className="fixed inset-0 z-[70] grid place-items-center overflow-y-auto bg-black/65 p-4 backdrop-blur-[2px]" onClick={onClose}
+    <div className="fixed inset-0 z-[70] grid place-items-center overflow-y-auto bg-black/65 p-4 backdrop-blur-[2px]" onMouseDown={(event) => { downOnBackdrop.current = event.target === event.currentTarget; }} onClick={(event) => { if (downOnBackdrop.current && event.target === event.currentTarget) onClose(); downOnBackdrop.current = false; }}
       onKeyDown={(event) => { if (event.key === 'Escape') onClose(); }}>
       <section role="dialog" aria-modal="true" aria-labelledby="woodmo-diag-title" onClick={(event) => event.stopPropagation()}
         className="max-h-[92dvh] w-full max-w-lg space-y-4 overflow-y-auto rounded-2xl border border-slate-300 bg-white p-5 text-slate-900 shadow-xl dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100">
