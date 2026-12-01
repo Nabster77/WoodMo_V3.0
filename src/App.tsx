@@ -28,6 +28,7 @@ import { fetchCatalogRows } from '@/lib/catalogCloud';
 import { fetchCloudData } from '@/lib/cloudPull';
 import { fetchLatestBookingReset } from '@/lib/bookingReset';
 import { checkRegistersClosedInCloud, type RegisterStatus } from '@/lib/registerStatus';
+import { forceFreshSync } from '@/lib/syncThrottle';
 import { pfandCloudMatches } from '@/lib/pfandValidation';
 import type { PfandSettings } from '@/types';
 import type { Location, StaffUser } from '@/types';
@@ -892,6 +893,7 @@ export default function App({ adminStartup = false }: { adminStartup?: boolean }
   }, [online, signedInUser, staff.sync, startupActive]);
 
   const syncEverything = useCallback(async () => {
+    forceFreshSync(); // 3.47: manuell = Katalog und offene Kassen sofort frisch laden
     const result = await syncNow();
     try {
       await staff.sync();

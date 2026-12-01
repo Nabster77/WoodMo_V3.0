@@ -1,5 +1,6 @@
 import { supabase } from '@/lib/supabaseClient';
 import type { CashSession, Transaction } from '@/types';
+import { refreshDue } from '@/lib/syncThrottle';
 
 const PAGE_SIZE = 1000;
 // Transactions are compared by timestamp; a small overlap guards against
@@ -29,6 +30,8 @@ export interface PullOptions {
 }
 
 const SAFE_ID = /^[A-Za-z0-9_.:-]+$/;
+/** 3.47: Zeitpunkt des letzten vollständigen Abrufs je offener Kasse (nur im Speicher). */
+const sessionRefreshedAt = new Map<string, number>();
 const ID_CHUNK = 40;
 
 function isRecord<T extends { id: string }>(value: unknown): value is T {
@@ -89,9 +92,19 @@ async function fetchChangedCashSessions(generation: number, recentSince: string,
     .limit(PAGE_SIZE);
   if (listError) throw listError;
   const knownClosed = new Set(options?.knownClosedSessionIds ?? []);
+  const knownOpen = new Set(options?.localOpenSessionIds ?? []);
+  const now = Date.now();
   const needed = ((list ?? []) as unknown as { id: unknown; closed: unknown }[])
     .filter((r) => typeof r?.id === 'string')
-    .filter((r) => !(r.closed === true && knownClosed.has(r.id as string)))
+    .filter((r) => {
+      const id = r.id as string;
+      const cloudClosed = r.closed === true;
+      if (cloudClosed && knownClosed.has(id)) return false; // abgeschlossen = unveränderlich, schon vorhanden
+      if (!knownClosed.has(id) && !knownOpen.has(id)) return true; // dem Gerät unbekannt: sofort laden
+      if (cloudClosed) return true; // in der Cloud inzwischen abgeschlossen: sofort laden
+      // 3.47: Offene Kasse, die das Gerät schon hat: höchstens alle 5 Minuten (oder nach „Sync Cloud“) neu laden.
+      return refreshDue(sessionRefreshedAt.get(id), now);
+    })
     .map((r) => r.id as string);
   const rows: CashSession[] = [];
   for (let i = 0; i < needed.length; i += ID_CHUNK) {
@@ -103,6 +116,7 @@ async function fetchChangedCashSessions(generation: number, recentSince: string,
     if (error) throw error;
     rows.push(...(data ?? []).map((r) => r.data).filter(isRecord<CashSession>));
   }
+  for (const row of rows) sessionRefreshedAt.set(row.id, now);
   return rows;
 }
 
