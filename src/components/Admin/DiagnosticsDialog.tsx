@@ -208,7 +208,7 @@ export function DiagnosticsDialog({ location, onClose }: { location: string | nu
             </div>
           )}
           <div className="flex gap-2">
-            {modeButton('off', 'AUS', () => void guarded(() => disableOwnDevice(password, location), 'Diagnose ist aus.', true))}
+            {modeButton('off', 'AUS', () => { if (!window.confirm('Sind Sie sicher, dass Sie die Diagnose für dieses Gerät ausschalten wollen?')) return; void guarded(() => disableOwnDevice(password, location), 'Diagnose ist aus.', true); })}
             {modeButton('on', 'AN', () => void guarded(() => enableOwnDevice(location), 'Diagnose ist an.', false))}
           </div>
         </div>
