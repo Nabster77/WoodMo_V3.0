@@ -62,3 +62,5 @@ const journalPdfSrc = readFileSync('src/lib/journalPdf.ts','utf8');
 assert.equal((journalPdfSrc.match(/Gesamt kassiert \(inkl\. Pfand\)/g) ?? []).length, 3, 'Journal-PDF: Gesamt kassiert je Standort, gesamt und im Vergleich');
 assert.match(closeDialog, /Gesamt kassiert \(inkl\. Pfand\) = Bar \+ Karte<\/span><span>\$\{formatCurrency\(Math\.round\(\(sums\.txTotal \+ pfandBalance\)/, 'Tagesabschluss-PDF: Gesamt kassiert');
 console.log('V3-LAYOUT: Home mit zwei Kacheln, Login/Home, Warenkorb-Erhalt bei Navigation, 65/35-Aufteilung und Kassenfunktionen geprüft.');
+// 1.12.: SCHUSS-Knopf im Warenkorb darf nicht in die Mengen-Knöpfe hineinlaufen (Spalte schrumpft nie unter Knopfbreite).
+assert.match(readFileSync('src/components/POS/CartItemRow.tsx','utf8'), /className="flex flex-\[1_0_auto\] justify-center"/);
