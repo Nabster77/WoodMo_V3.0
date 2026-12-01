@@ -209,7 +209,7 @@ export function DiagnosticsDialog({ location, onClose }: { location: string | nu
           )}
           <div className="flex gap-2">
             {modeButton('off', 'AUS', () => void guarded(() => disableOwnDevice(password, location), 'Diagnose ist aus.', true))}
-            {modeButton('on', 'AN', () => void guarded(() => enableOwnDevice(location), 'Diagnose ist an.', false, true))}
+            {modeButton('on', 'AN', () => void guarded(() => enableOwnDevice(location), 'Diagnose ist an.', false))}
           </div>
         </div>
 
