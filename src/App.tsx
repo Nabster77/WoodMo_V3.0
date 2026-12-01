@@ -28,6 +28,7 @@ import { fetchCatalogRows } from '@/lib/catalogCloud';
 import { fetchCloudData } from '@/lib/cloudPull';
 import { fetchLatestBookingReset } from '@/lib/bookingReset';
 import { checkRegistersClosedInCloud, type RegisterStatus } from '@/lib/registerStatus';
+import { forceFreshSync } from '@/lib/syncThrottle';
 import { pfandCloudMatches } from '@/lib/pfandValidation';
 import type { PfandSettings } from '@/types';
 import type { Location, StaffUser } from '@/types';
@@ -392,7 +393,9 @@ export default function App({ adminStartup = false }: { adminStartup?: boolean }
       // ohne angemeldeten Benutzer ist erlaubt. Sonst bleibt der Befehl in der Warteschlange und wird beim
       // nächsten Durchlauf erneut geprüft. Buchungen liegen dauerhaft im Gerätespeicher, ein Neuladen verliert nichts.
       let loggedIn = !!currentStaff; // Verwaltungs-Anmeldung ohne Kassen-Benutzer gilt als abgemeldet
-      const idle = !updatePhase && !updateBusy.current;
+      // 1.12.: Steht nur das Fenster „Update verfügbar“ offen (Phase 'offer'), gilt das Gerät als frei – der Fernbefehl übernimmt
+      // die Entscheidung („Jetzt installieren“). Läuft schon ein Update-Schritt, wartet der Befehl weiter.
+      const idle = (!updatePhase || updatePhase === 'offer') && !updateBusy.current;
       // 27.11.: Steht der angemeldete Benutzer auf dem Startbildschirm (kein Kassenfenster offen), meldet der Fernbefehl ihn selbst ab,
       // damit das Update nicht an einer vergessenen Anmeldung hängt. Kassensitzung, Buchungen und Anfangsbestand bleiben unberührt.
       // Steht er noch in Kasse/Verwaltung/Journal, wartet der Befehl wie bisher.
@@ -746,6 +749,7 @@ export default function App({ adminStartup = false }: { adminStartup?: boolean }
   async function syncBeforeUpdate() {
     if (updateBusy.current) return;
     updateBusy.current = true;
+    updateCancelled.current = false;
     syncedCashDigest.current = null;
     setUpdateError(null);
     setSyncPercent(0);
@@ -762,15 +766,20 @@ export default function App({ adminStartup = false }: { adminStartup?: boolean }
         if ((await readPendingOutbox()).length) throw new Error('Es sind noch lokale Übertragungen offen. Bitte erneut synchronisieren.');
         syncedCashDigest.current = await startupCashDigest();
       })(), 150_000, 'Der Cloud-Abgleich', async () => (await readPendingOutbox()).length);
+      if (updateCancelled.current) return;
       setSyncPercent(100);
       setUpdatePhase('synced');
     } catch (error) {
+      if (updateCancelled.current) return;
       setUpdateError(readableSyncError(error));
       setUpdatePhase('sync-error');
     } finally {
       updateBusy.current = false;
     }
   }
+
+  // 1.12.: Abbrechen während des Abgleichs: Fenster schließt sofort, die Warteschlange lädt im Hintergrund weiter hoch.
+  const updateCancelled = useRef(false);
 
   async function finishUpdate() {
     if (!candidate || updateBusy.current || !updateSafeView || currentStaff || closingRef.current) return;
@@ -892,6 +901,7 @@ export default function App({ adminStartup = false }: { adminStartup?: boolean }
   }, [online, signedInUser, staff.sync, startupActive]);
 
   const syncEverything = useCallback(async () => {
+    forceFreshSync(); // 3.47: manuell = Katalog und offene Kassen sofort frisch laden
     const result = await syncNow();
     try {
       await staff.sync();
@@ -2034,7 +2044,7 @@ export default function App({ adminStartup = false }: { adminStartup?: boolean }
           notes={candidate?.notes} ready={updateReady} registers={registerStatus} error={updateError} percent={syncPercent}
           onPrepare={() => { autoUpdate.current = true; void prepareUpdate(); }} onContinue={() => void continueUpdate()}
           onRetry={() => void syncBeforeUpdate()} onActivate={() => void finishUpdate()}
-          onDismiss={() => { autoUpdate.current = false; updateDeferred.current = true; if (updatePhase === 'offer') remindLater(); setUpdatePhase(null); }} onReload={() => window.location.reload()} />}
+          onDismiss={() => { updateCancelled.current = true; autoUpdate.current = false; updateDeferred.current = true; if (updatePhase === 'offer') remindLater(); setUpdatePhase(null); }} onReload={() => window.location.reload()} />}
       {canOpenSetup && (updatePhase === 'folder' || deviceSetupOpen) && <DeviceSetupDialog warning={pdfArchiveWarning}
         firstSetup={updatePhase === 'folder' || freshSetup}
         onContinue={() => void (freshSetup && updatePhase !== 'folder' ? syncAfterFreshSetup() : syncBeforeUpdate())}

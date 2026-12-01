@@ -58,7 +58,8 @@ assert.match(client, /REQUEST_TIMEOUT_MS = 120_000/);
 // i) Datenvolumen (Supabase-Sperre 1.12.): abgeschlossene Kassen nicht erneut laden, Update-Prüfung ohne Schnappschüsse,
 //    nach erfolgreicher Prüfung kein 15-s-Abruf mehr.
 assert.match(pull, /select\('id,closed:data->closed'\)/, 'erst kleine Kassenliste');
-assert.match(pull, /!\(r\.closed === true && knownClosed\.has\(r\.id as string\)\)/, 'bekannte abgeschlossene Kassen werden übersprungen');
+assert.match(pull, /if \(cloudClosed && knownClosed\.has\(id\)\) return false;/, 'bekannte abgeschlossene Kassen werden übersprungen');
+assert.match(pull, /return refreshDue\(sessionRefreshedAt\.get\(id\), now\);/, 'bekannte offene Kassen nur alle 5 Minuten');
 assert.match(sync, /knownClosedSessionIds: financialSnapshotRef\.current\.cashSessions\.filter\(\(s\) => s\.closed\)/);
 const reg = read('src/lib/registerStatus.ts');
 assert.match(reg, /fetchRegisterSessions\(/, 'Update-Prüfung lädt nur Statusfelder');
@@ -67,4 +68,20 @@ const regFn = pull.slice(pull.indexOf('export async function fetchRegisterSessio
 assert.ok(!/select\('data'\)|data->dailyCloseSnapshot[,']/.test(regFn.slice(0, regFn.indexOf('.eq('))), 'kein Schnappschuss im Statusabruf');
 const app = read('src/App.tsx');
 assert.match(app, /navigator\.onLine && !checkedOk\) check\(\)/, 'Kassenprüfung im Update-Fenster nur bis zum Erfolg');
+// j) 3.47: Konfliktprüfung im Upload lädt nur Statusfelder der Kassen, nicht die ganze offene Kasse.
+assert.ok(!/select\('id,location,data'\)|select\('id,data'\)/.test(upload), 'keine ganzen Kassen im Upload-Durchlauf');
+assert.match(outbox, /SESSION_STATUS_SELECT = 'id,location,closed:data->closed/);
+// k) 3.47: Katalog ohne lokale Änderung höchstens alle 5 Minuten; Hochladen lokaler Änderungen bleibt sofort.
+const engineSrc = read('src/lib/catalogEngine.ts');
+assert.match(engineSrc, /if \(!Object\.keys\(state\.pending\)\.length && !refreshDue\(lastCloudFetchAt\)\) return true;/);
+assert.match(read('src/App.tsx'), /forceFreshSync\(\); \/\/ 3\.47/, '„Sync Cloud“ lädt frisch');
+const throttle = await import('../src/lib/syncThrottle.ts').catch(() => null);
+if (throttle) {
+  const t0 = 1_000_000;
+  assert.equal(throttle.refreshDue(undefined, t0), true);
+  assert.equal(throttle.refreshDue(t0, t0 + 60_000), false);
+  assert.equal(throttle.refreshDue(t0, t0 + 5 * 60_000), true);
+  throttle.forceFreshSync(t0 + 1);
+  assert.equal(throttle.refreshDue(t0, t0 + 2), true, 'manuell erzwingt');
+}
 console.log('Upload robust: Kassenkonflikt hält nur die Kasse zurück, Einzelablehnung, echte Bereitschaft, Upload zuerst, schrittweiser Download, sofortige Anmeldung, sparsame Kassenabrufe – OK');

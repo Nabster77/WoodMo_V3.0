@@ -163,6 +163,8 @@ export function useCloudSync(
   const inFlightRef = useRef<Promise<SyncResult> | null>(null);
   const offlineSinceRef = useRef(false);
   const snapshotRef = useRef<Snapshot | null>(null);
+  /** 1.12.: Was gerade aus der Cloud kam, ist schon dort und wird nicht erneut in die Warteschlange gestellt. */
+  const fromCloudRef = useRef<{ txIds: Set<string>; sessions: Set<CashSession> }>({ txIds: new Set(), sessions: new Set() });
   const newestPulledRef = useRef<number | null>(null);
   /** 1.12.: Cloud-Zeitstempel (synced_at) des neuesten geladenen Bons; danach nur noch Neues laden statt Gesamthistorie. */
   const pullCursorRef = useRef<string | null>(null);
@@ -197,6 +199,8 @@ export function useCloudSync(
     if (preserveExistingSessions) {
       pendingSessionIds.push(...financialSnapshotRef.current.cashSessions.map(session => session.id));
     }
+    for (const t of cloud.transactions) fromCloudRef.current.txIds.add(t.id);
+    for (const session of cloud.cashSessions) fromCloudRef.current.sessions.add(session);
     mergeCloudData({ ...cloud, pendingSessionIds });
     if (cloud.newestTransactionTimestamp !== null) {
       newestPulledRef.current = Math.max(newestPulledRef.current ?? 0, cloud.newestTransactionTimestamp);
@@ -425,8 +429,12 @@ export function useCloudSync(
       return;
     }
 
-    const newTransactions = transactions.filter((t) => !previous.txIds.has(t.id));
-    const changedSessions = cashSessions.filter((s) => previous.sessions.get(s.id) !== s);
+    const cloudKnown = fromCloudRef.current;
+    const newTransactions = transactions.filter((t) => !previous.txIds.has(t.id) && !cloudKnown.txIds.has(t.id));
+    // Eine Kasse, deren Objekt unverändert aus der Cloud übernommen wurde, muss nicht zurückgeschickt werden.
+    const changedSessions = cashSessions.filter((s) => previous.sessions.get(s.id) !== s && !cloudKnown.sessions.has(s));
+    if (cloudKnown.txIds.size > 50_000) fromCloudRef.current = { txIds: new Set(), sessions: new Set() };
+    else cloudKnown.sessions.clear(); // Kassen-Objekte nur einmal vergleichen; Bons sind unveränderlich.
     snapshotRef.current = snapshotOf(transactions, cashSessions);
 
     const entries = [...newTransactions.map(transactionEntry), ...changedSessions.map(sessionEntry)];

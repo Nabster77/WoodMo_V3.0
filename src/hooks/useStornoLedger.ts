@@ -90,7 +90,8 @@ export function useStornoLedger(testMode: boolean, online: boolean) {
           setErrorMessage(message);
           setStatus(isSchemaNotInstalled(message) ? 'unavailable' : 'error');
         });
-    }, 30_000);
+      // 3.47: alle 2 Minuten statt 30 s (Datenvolumen). Stornos prüft der Server ohnehin unter Sperre auf Doppelte.
+    }, 120_000);
     return () => window.clearInterval(id);
   }, [testMode, online]);
 
