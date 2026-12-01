@@ -493,8 +493,15 @@ export default function App({ adminStartup = false }: { adminStartup?: boolean }
       if (mode === 'off' || busy) return;
       if (!force && mode === 'ready' && Date.now() - lastRun < 55_000) return;
       busy = true;
-      try { await diagnosticsTick(diagCtxRef.current, diagHandlersRef.current); } catch { /* still: nächster Durchlauf */ }
-      finally { busy = false; lastRun = Date.now(); }
+      // Zeitlimit: hängt eine Anfrage, gibt der Durchlauf nach 15 s auf und der nächste startet (sonst bliebe „busy“ ewig hängen).
+      let limit: number | undefined;
+      try {
+        await Promise.race([
+          diagnosticsTick(diagCtxRef.current, diagHandlersRef.current),
+          new Promise<void>((resolve) => { limit = window.setTimeout(resolve, 15_000); }),
+        ]);
+      } catch { /* still: nächster Durchlauf */ }
+      finally { if (limit !== undefined) window.clearTimeout(limit); busy = false; lastRun = Date.now(); }
     };
     const timer = window.setInterval(() => { void run(false); }, 30_000);
     const soon = () => { window.setTimeout(() => { void run(true); }, 1500); };
