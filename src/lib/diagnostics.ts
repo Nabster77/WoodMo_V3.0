@@ -233,10 +233,13 @@ export async function disableOwnDevice(password: string, location: string | null
 
 /** Dieses Gerät wieder einschalten (Standard). Kein Passwort nötig; Befehle von außen brauchen weiter das Passwort. */
 export async function enableOwnDevice(location: string | null): Promise<void> {
+  // Erst die Cloud auf AN setzen, dann lokal: sonst übernimmt der nächste Abgleich das alte AUS aus der Cloud.
+  if (supabase && navigator.onLine) {
+    await ensureOwnRow(location);
+    const { error } = await supabase.from(TABLE).update({ mode: 'on' }).eq('device_id', getDeviceId());
+    if (error) throw new Error('AN konnte nicht in der Cloud gesetzt werden: ' + error.message);
+  }
   storeMode('on');
-  if (!supabase || !navigator.onLine) return;
-  await ensureOwnRow(location);
-  await supabase.from(TABLE).update({ mode: 'on' }).eq('device_id', getDeviceId());
 }
 
 /** Anderes Gerät fernsteuern (nur aus BEREIT/AN heraus möglich, weil nur diese Geräte lauschen). */
