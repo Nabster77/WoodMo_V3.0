@@ -231,13 +231,13 @@ export async function disableOwnDevice(password: string, location: string | null
   } catch { /* lokal gilt trotzdem */ }
 }
 
-/** Dieses Gerät wieder einschalten (Standard). Kein Passwort nötig; Befehle von außen brauchen weiter das Passwort. */
-export async function enableOwnDevice(location: string | null): Promise<void> {
-  // Erst die Cloud auf AN setzen, dann lokal: sonst übernimmt der nächste Abgleich das alte AUS aus der Cloud.
+/** Dieses Gerät wieder einschalten. Die Cloud lässt AN nur über den Diagnose-Dienst mit Passwort zu:
+ *  zuerst direkt auf Zwischenstufe (erlaubt), dann über den Dienst auf AN. */
+export async function enableOwnDevice(password: string, location: string | null): Promise<void> {
   if (supabase && navigator.onLine) {
     await ensureOwnRow(location);
-    const { error } = await supabase.from(TABLE).update({ mode: 'on' }).eq('device_id', getDeviceId());
-    if (error) throw new Error('AN konnte nicht in der Cloud gesetzt werden: ' + error.message);
+    await supabase.from(TABLE).update({ mode: 'ready' }).eq('device_id', getDeviceId());
+    await invokeGateway({ action: 'set_mode', device_id: getDeviceId(), mode: 'on', password });
   }
   storeMode('on');
 }
