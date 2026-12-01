@@ -258,6 +258,14 @@ export async function verifyDiagnosticsPassword(password: string): Promise<void>
 }
 
 /** Ein Durchlauf: Lebenszeichen/Bericht senden, Modus abgleichen, Befehle ausführen. */
+/** Nur lesen, sehr klein: liegt für dieses Gerät ein Befehl bereit? */
+export async function hasPendingCommand(): Promise<boolean> {
+  if (!supabase) return false;
+  const { data, error } = await supabase.from(TABLE).select('pending_command').eq('device_id', getDeviceId()).maybeSingle();
+  if (error) return false;
+  return !!(data as { pending_command?: string | null } | null)?.pending_command;
+}
+
 export async function diagnosticsTick(ctx: DiagContext, handlers: DiagHandlers): Promise<void> {
   let mode = getDiagMode();
   if (mode === 'off' || !supabase || !navigator.onLine) return;

@@ -269,7 +269,7 @@ export function DiagnosticsDialog({ location, onClose }: { location: string | nu
                     </div>
                   );
                 })}
-                {row.pending_command && <p className="text-xs font-semibold text-amber-600">Befehl wartet: {COMMANDS.find((c) => c.id === row.pending_command)?.label}{row.command_result && row.command_result.startsWith('Wartet') ? ' – ' + row.command_result : ' – das Gerät fragt etwa alle 30 Sekunden nach.'}</p>}
+                {row.pending_command && <p className="text-xs font-semibold text-amber-600">Befehl wartet: {COMMANDS.find((c) => c.id === row.pending_command)?.label}{row.command_result && row.command_result.startsWith('Wartet') ? ' – ' + row.command_result : ' – das Gerät reagiert in wenigen Sekunden.'}</p>}
                 {openRows.has(row.device_id) && row.command_result && <p className="text-xs text-slate-500">Letztes Ergebnis: {row.command_result}</p>}
                 {!own && (
                   <div className="flex flex-wrap gap-2">

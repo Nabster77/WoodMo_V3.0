@@ -70,7 +70,7 @@ import { callMobileAsTablet } from '@/lib/mobileApi';
 import { installFullscreenToggle } from '@/lib/fullscreenToggle';
 import { syncStatusLabel, useSyncStatus } from '@/lib/syncStatus';
 import { serveFileTransfers } from '@/lib/fileTransfer';
-import { DIAG_EVENT, diagnosticsTick, getDeviceId, getDiagMode, installDiagErrorCapture, type DiagCommand, type DiagContext, type DiagHandlers } from '@/lib/diagnostics';
+import { DIAG_EVENT, hasPendingCommand, diagnosticsTick, getDeviceId, getDiagMode, installDiagErrorCapture, type DiagCommand, type DiagContext, type DiagHandlers } from '@/lib/diagnostics';
 import {
   ShoppingCart, Settings, Receipt, Sun, Moon,
   ArrowDownCircle, ArrowUpCircle,
@@ -502,12 +502,18 @@ export default function App({ adminStartup = false }: { adminStartup?: boolean }
       finally { if (limit !== undefined) window.clearTimeout(limit); busy = false; }
     };
     const timer = window.setInterval(() => { void run(false); }, 30_000);
+    // 1.12.: Befehle (z. B. „Status abfragen“) sofort ausführen: alle 5 s nur das Befehlsfeld lesen (sehr klein).
+    const quick = window.setInterval(() => {
+      if (busy || getDiagMode() === 'off' || !navigator.onLine || document.visibilityState !== 'visible') return;
+      void hasPendingCommand().then((pending) => { if (pending) void run(true); }).catch(() => undefined);
+    }, 5000);
     const soon = () => { window.setTimeout(() => { void run(true); }, 1500); };
     window.addEventListener(DIAG_EVENT, soon);
     window.addEventListener('online', soon);
     soon();
     return () => {
       window.clearInterval(timer);
+      window.clearInterval(quick);
       window.removeEventListener(DIAG_EVENT, soon);
       window.removeEventListener('online', soon);
     };
