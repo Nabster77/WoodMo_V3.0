@@ -32,7 +32,9 @@ assert.match(vite, /woodmoGuardMarker/);
 assert.match(vite, /if \(!await woodmoActiveIsGuarded\(\)\) \{\s*woodmoLegacySwitch = true;\s*await self\.skipWaiting\(\);/, '3.33 und altes Kennzeichen: automatischer Wechsel');
 assert.match(vite, /WOODMO_GUARD_PING[\s\S]*?postMessage\('WOODMO_GUARD_OK'\)/, 'neue Dienste antworten auf die Abfrage');
 assert.match(vite, /cache\.put\(woodmoGuardMarker[\s\S]*?if \(!woodmoLegacySwitch\) return;[\s\S]*?client\.navigate\(client\.url\)/);
-assert.doesNotMatch(read('src/releaseNotes.json'), /"version"/, 'Versionsnummer kommt aus der PR-Nummer (3.<PR>)');
+// Versionsnummer kommt aus der PR-Nummer (3.<PR>); nur für Zwischenstände (z. B. 3.47.1) darf releaseNotes.json sie fest vorgeben.
+const releaseVersion = JSON.parse(read('src/releaseNotes.json')).version;
+assert.ok(releaseVersion === undefined || /^3\.\d+(\.\d+)?$/.test(releaseVersion), 'Feste Versionsnummer nur im Format 3.<PR> oder 3.<PR>.<n>');
 
 console.log('UPDATES: Hintergrundprüfung, bestätigte Aktivierung und Cloud-Abgleich geprüft.');
 // Gespeicherter Ordner wird verwendet (23.11.); nur ohne/fehlenden Ordner kommt die Abfrage.
@@ -48,7 +50,7 @@ assert.match(pdfFile, /\[folder\.name, archiveRootName\(archiveDate\(data\)\), \
 // Update wartet: Hintergrund-Erkennung, „Später installieren“, Update-Knopf auf dem Startbildschirm.
 assert.match(app, /window\.setInterval\(check, 15 \* 60_000\)/);
 assert.match(app, /addEventListener\('visibilitychange', check\)/);
-assert.match(app, /onDismiss=\{\(\) => \{ autoUpdate\.current = false; updateDeferred\.current = true; if \(updatePhase === .offer.\) remindLater\(\); setUpdatePhase\(null\); \}\}/);
+assert.match(app, /onDismiss=\{\(\) => \{ (?:updateCancelled\.current = true; )?autoUpdate\.current = false; updateDeferred\.current = true; if \(updatePhase === .offer.\) remindLater\(\); setUpdatePhase\(null\); \}\}/);
 // Ein Tipp: „Jetzt installieren“ läuft selbst bis zum Neustart (23.11.), nur auf dem Startbildschirm ohne Mitarbeiter.
 assert.match(app, /onPrepare=\{\(\) => \{ autoUpdate\.current = true; void prepareUpdate\(\); \}\}/);
 assert.match(app, /if \(!updateSafeView \|\| currentStaff\) \{ autoUpdate\.current = false; return; \}/);
