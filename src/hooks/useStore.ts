@@ -11,6 +11,7 @@ import type { CloudData } from '@/lib/cloudPull';
 import { keyOf, mergeById, PFAND_SETTING_ID, type CatalogKind, type CatalogRow } from '@/lib/catalogSync';
 import type { TaxClass } from '@/types';
 import { DEFAULT_SHOTS, SHOT_CATEGORY_ID, SHOT_SETTING_ID, normalizeCategories, validShots } from '@/lib/shotCatalog';
+import { selectTransactionsToKeep } from '@/lib/historyTrim';
 
 function uid(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
@@ -24,6 +25,8 @@ function migrateProduct(p: Product & { taxRate?: number }): Product {
   delete rest.taxRate;
   return { ...rest, taxClass: cls };
 }
+
+const NO_PENDING: ReadonlySet<string> = new Set();
 
 export function useStore() {
   const [categories, setCategories] = useState<Category[]>(() => {
@@ -70,7 +73,9 @@ export function useStore() {
   useEffect(() => saveJSON(STORAGE_KEYS.shotOptions, shotOptions), [shotOptions]);
   useEffect(() => saveJSON(STORAGE_KEYS.categories, categories), [categories]);
   useEffect(() => saveJSON(STORAGE_KEYS.products, products), [products]);
-  useEffect(() => saveJSON(STORAGE_KEYS.transactions, transactions), [transactions]);
+  // 1.12.: Gespeichert wird die lokale Anzeigekopie; ist der Buchungsspeicher fast voll, bleiben nur offene Kassen, die
+  // letzten zwei Tage und Bons ohne bestätigten Abschluss. Im Arbeitsspeicher und in der Cloud bleibt alles erhalten.
+  useEffect(() => saveJSON(STORAGE_KEYS.transactions, selectTransactionsToKeep(transactions, cashSessions, NO_PENDING, Date.now())), [transactions, cashSessions]);
   useEffect(() => saveJSON(STORAGE_KEYS.cashSessions, cashSessions), [cashSessions]);
   useEffect(() => saveJSON(STORAGE_KEYS.selectedLocation, selectedLocation), [selectedLocation]);
   useEffect(() => saveJSON(STORAGE_KEYS.pfandSettings, pfandSettings), [pfandSettings]);
