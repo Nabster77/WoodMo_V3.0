@@ -73,7 +73,7 @@ const ENV_KEY = 'woodmo-device-env';
 export interface DeviceEnvironment { env: 'live' | 'test'; supabaseUrl: string; updateSource: string; since: number }
 function buildEnvironment(): DeviceEnvironment {
   const supabaseUrl = String(import.meta.env?.VITE_SUPABASE_URL ?? '').replace(/\/+$/, '');
-  const live = supabaseUrl.includes('tulndunkpsynkbbebenf') && !/test/i.test(APP_VERSION);
+  const live = !/test/i.test(APP_VERSION);
   const base = typeof window === 'undefined' ? '' : window.location.origin + (import.meta.env?.BASE_URL ?? '/');
   return { env: live ? 'live' : 'test', supabaseUrl, updateSource: base, since: Date.now() };
 }
