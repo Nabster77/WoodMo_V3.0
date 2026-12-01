@@ -220,26 +220,21 @@ export async function ensureOwnRow(location: string | null): Promise<void> {
   if (insertError) throw new Error(insertError.message);
 }
 
-/** Dieses Gerät ausschalten: nur mit Administrator- oder Verwaltungspasswort (Prüfung serverseitig). */
+/** Dieses Gerät ausschalten: nur mit Administrator- oder Verwaltungspasswort, über den Diagnose-Dienst. */
 export async function disableOwnDevice(password: string, location: string | null): Promise<void> {
-  await verifyDiagnosticsPassword(password);
+  if (!supabase || !navigator.onLine) throw new Error('Ausschalten geht nur online (Passwortprüfung in der Cloud).');
+  await ensureOwnRow(location);
+  await invokeGateway({ action: 'set_mode', device_id: getDeviceId(), mode: 'off', password });
   storeMode('off');
-  if (!supabase || !navigator.onLine) return;
-  try {
-    await ensureOwnRow(location);
-    await supabase.from(TABLE).update({ mode: 'off', pending_command: null }).eq('device_id', getDeviceId());
-  } catch { /* lokal gilt trotzdem */ }
 }
 
-/** Dieses Gerät wieder einschalten. Die Cloud lässt AN nur über den Diagnose-Dienst mit Passwort zu:
- *  zuerst direkt auf Zwischenstufe (erlaubt), dann über den Dienst auf AN. */
-export async function enableOwnDevice(password: string, location: string | null): Promise<void> {
-  if (supabase && navigator.onLine) {
-    await ensureOwnRow(location);
-    await supabase.from(TABLE).update({ mode: 'ready' }).eq('device_id', getDeviceId());
-    await invokeGateway({ action: 'set_mode', device_id: getDeviceId(), mode: 'on', password });
-  }
+/** Dieses Gerät einschalten: geht immer, ohne Passwort. AN ist Standard. */
+export async function enableOwnDevice(location: string | null): Promise<void> {
   storeMode('on');
+  if (!supabase || !navigator.onLine) return;
+  await ensureOwnRow(location);
+  const { error } = await supabase.from(TABLE).update({ mode: 'on' }).eq('device_id', getDeviceId());
+  if (error) throw new Error('AN ist am Gerät gesetzt, die Cloud folgt beim nächsten Abgleich.');
 }
 
 /** Anderes Gerät fernsteuern (nur aus BEREIT/AN heraus möglich, weil nur diese Geräte lauschen). */
