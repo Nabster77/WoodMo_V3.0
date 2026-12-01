@@ -117,7 +117,10 @@ export function hasDeviceLabel(): boolean {
   return (readStore(LABEL_KEY) ?? '').trim().length > 0;
 }
 function cacheDeviceLabel(label: string): void {
-  writeStore(LABEL_KEY, label.trim().slice(0, 40));
+  const next = label.trim().slice(0, 40);
+  // Nur bei echter Änderung melden: sonst löst jede Meldung einen neuen Diagnose-Durchlauf aus (Endlosschleife).
+  if ((readStore(LABEL_KEY) ?? '') === next) return;
+  writeStore(LABEL_KEY, next);
   notify();
 }
 /** Umbenennen: zentral geprüft (Name darf nicht schon an ein anderes Gerät vergeben sein), dann lokal gemerkt. */
