@@ -1,11 +1,9 @@
 {
-  "title": "WOODMO Update: Zuverlässige Cloud-Übertragung",
+  "title": "WOODMO Update: Weniger Datenverbrauch",
   "notes": [
-    "Buchungen gehen sofort in die Cloud, sobald das Tablet online und angemeldet ist – nach jeder Buchung, beim Zurückkehren in die App und regelmäßig, solange etwas wartet.",
-    "Cloud-Status oben rechts im Klartext: „online“, „5 wartend“, „offline“, „Anmeldung fehlt“ oder „zur Klärung“. Antippen zeigt Details.",
-    "Fehlt die Cloud-Anmeldung, erscheint das Anmeldefenster sofort über der laufenden Kasse. Neu: Knopf „Cloud neu anmelden“ auf dem Startbildschirm.",
-    "Eine strittige Kassenöffnung oder ein einzelner abgelehnter Eintrag hält die übrigen Buchungen nicht mehr auf.",
-    "Viel weniger Datenverbrauch: Es werden nur noch neue Buchungen und offene Kassen abgeglichen statt jedes Mal alles.",
-    "Browser-Speicher wird aufgeräumt (alte Katalog-Kopien); iPhone ohne Ordner-Dialog; SCHUSS-Knopf im Warenkorb überlappt nicht mehr."
+    "Verkäufe gehen weiterhin sofort in die Cloud – daran ändert sich nichts.",
+    "Weniger Datenverbrauch: Artikelkatalog und bereits bekannte offene Kassen werden nur noch alle 5 Minuten neu geladen statt alle 30 Sekunden; das Stornojournal alle 2 Minuten.",
+    "Beim Hochladen wird für die Kassenprüfung nur noch der Status gelesen statt der ganzen Kasse.",
+    "„Sync Cloud“ lädt alles sofort frisch, wenn man nicht warten möchte."
   ]
 }

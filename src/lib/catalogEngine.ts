@@ -1,5 +1,6 @@
 import { supabase } from '@/lib/supabaseClient';
 import { fetchCatalogRows, pushCatalogRows, commitCatalogImport } from '@/lib/catalogCloud';
+import { refreshDue } from '@/lib/syncThrottle';
 import {
   buildLocalEntries,
   stableStringify,
@@ -165,6 +166,8 @@ export function createCatalogEngine(deps: CatalogEngineDeps): CatalogEngine {
     if (storeChanged) deps.applyRows(effective, new Set(Object.keys(state.pending)));
   }
 
+  let lastCloudFetchAt = 0;
+
   async function step(): Promise<boolean> {
     if (!state.initialized) {
       // A device without catalog sync state takes the cloud catalog as it is
@@ -176,7 +179,11 @@ export function createCatalogEngine(deps: CatalogEngineDeps): CatalogEngine {
       capturedInitialCatalog = true;
       if (computePending(buildLocalEntries(deps.getLocal(), Date.now()), state, Date.now())) persist();
     }
+    // 3.47: Ohne lokale Änderung den ganzen Katalog höchstens alle 5 Minuten neu laden (oder nach „Sync Cloud“).
+    // Lokale Änderungen werden weiterhin sofort hochgeladen (pending-Zweig unten).
+    if (!Object.keys(state.pending).length && !refreshDue(lastCloudFetchAt)) return true;
     const cloud = await fetchCatalogRows();
+    lastCloudFetchAt = Date.now();
     if (Object.keys(state.pending).length) {
       reconcileProductOrder(cloud);
       if (Object.keys(state.pending).length) {
