@@ -60,8 +60,9 @@ function notify(): void {
 
 export function getDiagMode(): DiagMode {
   const value = readStore(MODE_KEY);
-  // Ohne gespeicherte Wahl: BEREIT (nur Lebenszeichen, wartet auf Freigabe). Wer AUS wählt, bleibt AUS.
-  return value === 'off' || value === 'on' ? value : 'ready';
+  // 1.12.: Es gibt nur AN und AUS. AN ist Standard (auch ein früher gespeichertes BEREIT gilt als AN).
+  // AUS gilt nur, wenn es ein Administrator ausdrücklich mit Passwort gesetzt hat.
+  return value === 'off' ? 'off' : 'on';
 }
 function storeMode(mode: DiagMode): void {
   writeStore(MODE_KEY, mode);
@@ -214,28 +215,28 @@ export async function ensureOwnRow(location: string | null): Promise<void> {
   const mode = getDiagMode();
   const { error: insertError } = await supabase.from(TABLE).insert({
     device_id: id, label: getDeviceLabel(), location, app_version: APP_VERSION,
-    mode: mode === 'on' ? 'ready' : mode, reported_at: new Date().toISOString(),
+    mode: mode, reported_at: new Date().toISOString(),
   });
   if (insertError) throw new Error(insertError.message);
 }
 
-/** Aus/Bereit am eigenen Gerät: ohne Passwort. AUS ist endgültig lokal, der PC kann es nicht überstimmen. */
-export async function setLocalMode(mode: 'off' | 'ready', location: string | null): Promise<void> {
-  storeMode(mode);
+/** Dieses Gerät ausschalten: nur mit Administrator- oder Verwaltungspasswort (Prüfung serverseitig). */
+export async function disableOwnDevice(password: string, location: string | null): Promise<void> {
+  await verifyDiagnosticsPassword(password);
+  storeMode('off');
   if (!supabase || !navigator.onLine) return;
   try {
     await ensureOwnRow(location);
-    await supabase.from(TABLE).update({ mode, pending_command: null }).eq('device_id', getDeviceId());
+    await supabase.from(TABLE).update({ mode: 'off', pending_command: null }).eq('device_id', getDeviceId());
   } catch { /* lokal gilt trotzdem */ }
 }
 
-/** Dieses Gerät einschalten: Passwort nötig (Prüfung serverseitig). */
-export async function enableOwnDevice(password: string, location: string | null): Promise<void> {
-  // Von AUS aus zuerst auf BEREIT, damit der Dienst das Einschalten zulässt.
-  if (getDiagMode() === 'off') await setLocalMode('ready', location);
-  await ensureOwnRow(location);
-  await invokeGateway({ action: 'set_mode', device_id: getDeviceId(), mode: 'on', password });
+/** Dieses Gerät wieder einschalten (Standard). Kein Passwort nötig; Befehle von außen brauchen weiter das Passwort. */
+export async function enableOwnDevice(location: string | null): Promise<void> {
   storeMode('on');
+  if (!supabase || !navigator.onLine) return;
+  await ensureOwnRow(location);
+  await supabase.from(TABLE).update({ mode: 'on' }).eq('device_id', getDeviceId());
 }
 
 /** Anderes Gerät fernsteuern (nur aus BEREIT/AN heraus möglich, weil nur diese Geräte lauschen). */
@@ -271,21 +272,24 @@ export async function diagnosticsTick(ctx: DiagContext, handlers: DiagHandlers):
   }
   const current = row as DiagRow;
   // Remote-Änderungen übernehmen: nur 'on' (mit Passwort gesetzt) oder 'off'/'ready' vom PC.
-  if (current.mode !== mode) {
-    if (current.mode === 'on' || current.mode === 'off' || current.mode === 'ready') {
-      mode = current.mode;
-      storeMode(mode);
-    }
+  if (current.mode === 'off' && mode !== 'off') {
+    mode = 'off';
+    storeMode(mode);
   }
   if (mode === 'off') return;
+  // Ein früher gespeichertes BEREIT in der Cloud wird zu AN (Befehle und Dateien gehen nur bei AN).
+  if (current.mode !== 'on') {
+    await supabase.from(TABLE).update({ mode: 'on' }).eq('device_id', id);
+    current.mode = 'on';
+  }
   const base = {
     label: getDeviceLabel(), location: ctx.location, app_version: APP_VERSION,
     reported_at: new Date().toISOString(),
   };
-  const report = mode === 'on' ? await buildReport(ctx) : { online: true, version: APP_VERSION, sentAt: Date.now() };
+  const report = await buildReport(ctx);
   await supabase.from(TABLE).update({ ...base, report }).eq('device_id', id);
-  if (mode === 'on') { try { await serveFileTransfers(id); } catch { /* nächster Durchlauf */ } }
-  if (mode !== 'on' || !current.pending_command) return;
+  try { await serveFileTransfers(id); } catch { /* nächster Durchlauf */ }
+  if (!current.pending_command) return;
 
   const outcome = await handlers.run(current.pending_command, current.command_force === true);
   if (!outcome.done) {

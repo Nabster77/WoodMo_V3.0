@@ -2,7 +2,7 @@ import { useEffect, useState, useCallback } from 'react';
 import { Activity, X, Loader2, Check, ChevronDown, ChevronUp } from 'lucide-react';
 import {
   DIAG_EVENT, DIAG_ONLINE_WINDOW_MS, invokeGateway, enableOwnDevice, getDeviceId, getDeviceLabel, hasDeviceLabel, getDiagMode, listDevices, cleanupStaleDevices,
-  resetFolderCache, sendRemoteCommand, setDeviceLabel, setLocalMode, setRemoteMode, verifyDiagnosticsPassword,
+  resetFolderCache, sendRemoteCommand, setDeviceLabel, disableOwnDevice, setRemoteMode, verifyDiagnosticsPassword,
   type DiagCommand, type DiagMode, type DiagRow,
 } from '@/lib/diagnostics';
 import { formatCurrency, formatDateTime } from '@/lib/format';
@@ -12,7 +12,7 @@ import { RemoteFolderDialog } from './RemoteFolderDialog';
 import { FolderExplorerDialog } from './FolderExplorerDialog';
 import { loadExportFolder, requestArchivePermission } from '@/lib/journalPdfFile';
 
-const MODE_TEXT: Record<DiagMode, string> = { off: 'AUS', ready: 'BEREIT', on: 'AN' };
+const MODE_TEXT: Record<DiagMode, string> = { off: 'AUS', ready: 'AN', on: 'AN' };
 const COMMANDS: { id: DiagCommand; label: string }[] = [
   { id: 'status', label: 'Status abfragen' },
   { id: 'update-check', label: 'Nach Update suchen' },
@@ -178,7 +178,7 @@ export function DiagnosticsDialog({ location, onClose }: { location: string | nu
           <h2 id="woodmo-diag-title" className="flex items-center gap-2 text-xl font-bold"><Activity className="h-5 w-5" /> Diagnose</h2>
           <button type="button" aria-label="Diagnose schließen" onClick={onClose} className="flex h-10 w-10 items-center justify-center rounded-lg border border-slate-400"><X className="h-5 w-5" /></button>
         </div>
-        <p className="text-sm text-slate-600 dark:text-slate-300">AUS: kein Zugriff. BEREIT: Standby. AN: dauerhafter Zugriff.</p>
+        <p className="text-sm text-slate-600 dark:text-slate-300">AN ist Standard. AUS (nur mit Passwort): kein Zugriff auf dieses Gerät.</p>
 
         <div className="space-y-2 rounded-xl border border-slate-300 p-3 dark:border-slate-700">
           <p className="text-sm font-bold">Dieses Gerät ist <span className="text-emerald-600">{MODE_TEXT[mode]}</span></p>
@@ -208,9 +208,8 @@ export function DiagnosticsDialog({ location, onClose }: { location: string | nu
             </div>
           )}
           <div className="flex gap-2">
-            {modeButton('off', 'AUS', () => void guarded(() => setLocalMode('off', location), 'Diagnose ist aus.', false))}
-            {modeButton('ready', 'BEREIT', () => void guarded(() => setLocalMode('ready', location), 'Gerät ist bereit und wartet auf Freigabe.', false, true))}
-            {modeButton('on', 'AN', () => void guarded(() => enableOwnDevice(password, location), 'Diagnose ist an.', true, true))}
+            {modeButton('off', 'AUS', () => void guarded(() => disableOwnDevice(password, location), 'Diagnose ist aus.', true))}
+            {modeButton('on', 'AN', () => void guarded(() => enableOwnDevice(location), 'Diagnose ist an.', false, true))}
           </div>
         </div>
 
@@ -248,7 +247,7 @@ export function DiagnosticsDialog({ location, onClose }: { location: string | nu
                   <p className="font-bold">{row.label || 'Gerät'}{own ? ' (dieses)' : ''}</p>
                   <span className="flex items-center gap-1.5">
                     <span className={`rounded px-2 py-0.5 text-xs font-bold ${seen.online ? 'bg-emerald-600 text-white' : 'bg-slate-500 text-white'}`}>{seen.online ? 'online' : 'nicht erreichbar'}</span>
-                    <span className={`rounded px-2 py-0.5 text-xs font-bold text-white ${row.mode === 'on' ? 'bg-blue-600' : row.mode === 'ready' ? 'bg-amber-600' : 'bg-red-700'}`}>{row.mode === 'on' ? 'AN' : row.mode === 'ready' ? 'BEREIT' : 'AUS'}</span>
+                    <span className={`rounded px-2 py-0.5 text-xs font-bold text-white ${row.mode === 'off' ? 'bg-red-700' : 'bg-blue-600'}`}>{row.mode === 'off' ? 'AUS' : 'AN'}</span>
                   </span>
                 </div>
                 <p className="text-xs text-slate-500">Modus {MODE_TEXT[row.mode]} · Version {row.app_version ?? '?'}{row.app_version === APP_VERSION ? ' (wie dieses Gerät)' : ''} · zuletzt {seen.text}</p>
@@ -274,15 +273,10 @@ export function DiagnosticsDialog({ location, onClose }: { location: string | nu
                 {openRows.has(row.device_id) && row.command_result && <p className="text-xs text-slate-500">Letztes Ergebnis: {row.command_result}</p>}
                 {!own && (
                   <div className="flex flex-wrap gap-2">
-                    {row.mode !== 'on' && (
-                      <button type="button" disabled={busy || row.mode === 'off'} title={row.mode === 'off' ? 'Gerät steht auf AUS und hört nicht zu' : undefined}
-                        onClick={() => void guarded(() => setRemoteMode(row.device_id, 'on', password), `${row.label || 'Gerät'}: AN gesetzt.`, true)}
-                        className="min-h-10 rounded-lg bg-emerald-600 px-3 text-xs font-bold text-white disabled:opacity-40">Einschalten</button>
-                    )}
                     {row.mode === 'on' && (
                       <button type="button" disabled={busy}
-                        onClick={() => void guarded(() => setRemoteMode(row.device_id, 'ready', password), `${row.label || 'Gerät'}: auf BEREIT gestellt.`, true)}
-                        className="min-h-10 rounded-lg bg-slate-700 px-3 text-xs font-bold text-white">Auf BEREIT</button>
+                        onClick={() => void guarded(() => setRemoteMode(row.device_id, 'off', password), `${row.label || 'Gerät'}: ausgeschaltet.`, true)}
+                        className="min-h-10 rounded-lg bg-slate-700 px-3 text-xs font-bold text-white">Ausschalten</button>
                     )}
                     {FOLDER_TOOLS_ENABLED && row.mode === 'on' && seen.online && (
                       <button type="button" disabled={busy} onClick={() => setRemoteFolder({ id: row.device_id, name: row.label || 'Gerät' })}

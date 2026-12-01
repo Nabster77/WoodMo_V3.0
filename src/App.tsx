@@ -487,11 +487,9 @@ export default function App({ adminStartup = false }: { adminStartup?: boolean }
   useEffect(() => {
     installDiagErrorCapture();
     let busy = false;
-    let lastRun = 0;
-    const run = async (force: boolean) => {
+    const run = async (_force: boolean) => {
       const mode = getDiagMode();
       if (mode === 'off' || busy) return;
-      if (!force && mode === 'ready' && Date.now() - lastRun < 55_000) return;
       busy = true;
       // Zeitlimit: hängt eine Anfrage, gibt der Durchlauf nach 15 s auf und der nächste startet (sonst bliebe „busy“ ewig hängen).
       let limit: number | undefined;
@@ -501,7 +499,7 @@ export default function App({ adminStartup = false }: { adminStartup?: boolean }
           new Promise<void>((resolve) => { limit = window.setTimeout(resolve, 15_000); }),
         ]);
       } catch { /* still: nächster Durchlauf */ }
-      finally { if (limit !== undefined) window.clearTimeout(limit); busy = false; lastRun = Date.now(); }
+      finally { if (limit !== undefined) window.clearTimeout(limit); busy = false; }
     };
     const timer = window.setInterval(() => { void run(false); }, 30_000);
     const soon = () => { window.setTimeout(() => { void run(true); }, 1500); };
