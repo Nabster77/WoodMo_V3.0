@@ -53,6 +53,8 @@ export function WoodmoHome({ onCash, onAdmin, sessionOpen, location, status, tes
             {status === 'error' ? <WifiOff className="h-4 w-4 text-[color:var(--gx-err)]" /> : <Cloud className={`h-4 w-4 ${status === 'ok' ? 'text-[color:var(--gx-ok)]' : 'text-[color:var(--gx-warn)]'}`} />}
             {status === 'error' ? 'Cloud / Abgleich prüfen' : status === 'pending' ? 'Cloud-Abgleich läuft oder steht aus' : 'Cloud verbunden'}
           </span>
+          {status === 'error' && <button type="button" onClick={() => window.dispatchEvent(new Event('woodmo:cloud-login'))}
+            className="gx-btn min-h-9 rounded-xl px-3 text-xs font-semibold">Cloud neu anmelden</button>}
           {sessionOpen && <span>{location} · Kasse geöffnet</span>}
           {testMode && <span className="font-semibold text-[color:var(--gx-warn)]">TESTMODUS</span>}
         </div>

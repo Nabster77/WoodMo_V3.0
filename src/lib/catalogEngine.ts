@@ -13,7 +13,7 @@ import {
   type LocalCatalog,
 } from '@/lib/catalogSync';
 import { SHOT_CATEGORY_ID } from '@/lib/shotCatalog';
-import { loadJSON, saveJSON, STORAGE_KEYS } from '@/lib/storage';
+import { loadJSON, pruneCatalogBackups, saveJSON, STORAGE_KEYS } from '@/lib/storage';
 import type { Product } from '@/types';
 
 export type CatalogImportSession = { base: LocalCatalog; cloud: CatalogRow[] };
@@ -71,6 +71,8 @@ export function createCatalogEngine(deps: CatalogEngineDeps): CatalogEngine {
 
   function initializeFromCloud(rows: CatalogRow[], replaceLocal: boolean) {
     const local = deps.getLocal();
+    // 30.11.: Nur die jeweils neueste Sicherungskopie behalten (vorher sammelten sie sich an und füllten den Speicher).
+    pruneCatalogBackups(0);
     saveJSON(`${STORAGE_KEYS.catalogBackupPrefix}${Date.now()}`, local);
     const pendingKeys = new Set(Object.keys(state.pending));
     const replace = replaceLocal && pendingKeys.size === 0;

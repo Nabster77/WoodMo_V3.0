@@ -1,10 +1,11 @@
 {
-  "title": "WOODMO Update: Handy-Modus",
+  "title": "WOODMO Update: Zuverlässige Cloud-Übertragung",
   "notes": [
-    "Handy koppeln: Das Kassentablet zeigt einen QR-Code, Link oder Code. Am Handy lässt sich Pfand-Retoure buchen (Schieber), ohne die Kasse zu bedienen.",
-    "Kopplung aufheben per Schieber mit Rückfrage; „Minimieren“ lässt die Kopplung bestehen. Sie endet auch beim Schließen der Kassen-App, bei Sitzungsende oder nach 10 Stunden.",
-    "Mobile Kassenübersicht für Administratoren (nur lesen): Namen auswählen, beide Standorte auf einen Blick.",
-    "Startseite/Home meldet Mitarbeiter und Administratoren ab; Kasse und Buchungen bleiben bestehen.",
-    "Diagnose → Geräte: zeigt nur noch aktive Geräte; Einträge, die über 24 Stunden nichts gemeldet haben, werden beim Aktualisieren entfernt."
+    "Buchungen gehen sofort in die Cloud, sobald das Tablet online und angemeldet ist – nach jeder Buchung, beim Zurückkehren in die App und regelmäßig, solange etwas wartet.",
+    "Cloud-Status oben rechts im Klartext: „online“, „5 wartend“, „offline“, „Anmeldung fehlt“ oder „zur Klärung“. Antippen zeigt Details.",
+    "Fehlt die Cloud-Anmeldung, erscheint das Anmeldefenster sofort über der laufenden Kasse. Neu: Knopf „Cloud neu anmelden“ auf dem Startbildschirm.",
+    "Eine strittige Kassenöffnung oder ein einzelner abgelehnter Eintrag hält die übrigen Buchungen nicht mehr auf.",
+    "Viel weniger Datenverbrauch: Es werden nur noch neue Buchungen und offene Kassen abgeglichen statt jedes Mal alles.",
+    "Browser-Speicher wird aufgeräumt (alte Katalog-Kopien); iPhone ohne Ordner-Dialog; SCHUSS-Knopf im Warenkorb überlappt nicht mehr."
   ]
 }

@@ -1,6 +1,6 @@
 import type { CashSession, Location } from '@/types';
 import { fetchLatestBookingReset } from '@/lib/bookingReset';
-import { fetchCashSessions } from '@/lib/cloudPull';
+import { fetchRegisterSessions } from '@/lib/cloudPull';
 import { formatDailyCloseReceiptNumber } from '@/lib/dailyCloseReceipt';
 
 const LOCATIONS: Location[] = ['Bregenz', 'Friedrichshafen'];
@@ -52,7 +52,8 @@ export async function checkRegistersClosedInCloud(): Promise<RegisterStatus> {
     // 29.11.: Zeitlimit, damit „Wird geprüft …“ nie endlos stehen bleibt.
     const work = (async () => {
       const latest = await fetchLatestBookingReset();
-      return summarizeRegisters(await fetchCashSessions(latest?.generation ?? 0));
+      // 1.12.: nur Statusfelder laden (früher alle Kassen mit Tagesabschluss-Schnappschuss, ca. 5 MB je Prüfung).
+      return summarizeRegisters(await fetchRegisterSessions(latest?.generation ?? 0));
     })();
     let timer = 0;
     const limit = new Promise<never>((_, reject) => { timer = window.setTimeout(() => reject(new Error('keine Antwort der Cloud')), 20_000); });

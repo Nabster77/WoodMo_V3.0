@@ -7,12 +7,16 @@ import { markCloudSyncVerified } from '@/lib/backupCheckpoint';
 import { fetchCloudData, type CloudData } from '@/lib/cloudPull';
 import { fetchLatestBookingReset, knownBookingReset, rememberBookingReset } from '@/lib/bookingReset';
 import type { CatalogSyncResult } from '@/lib/catalogEngine';
+import { getSyncStatus, reportSyncError, updateSyncStatus, type CloudState } from '@/lib/syncStatus';
 
 const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL;
 const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY;
 const PING_INTERVAL_MS = 15_000;
 const PING_TIMEOUT_MS = 5_000;
 const FLUSH_INTERVAL_MS = 30_000;
+/** 1.12.: Solange etwas wartet, alle 15 s nur hochladen (ohne Katalog und Download). */
+/** Überlappung beim schrittweisen Download (Zeitstempel der Cloud), fängt spät bestätigte Zeilen ab. */
+const PULL_OVERLAP_MS = 2 * 60_000;
 
 export interface SyncResult {
   ok: boolean;
@@ -47,6 +51,28 @@ export async function isReachable(): Promise<boolean> {
   }
 }
 
+/**
+ * 1.12.: Echte Bereitschaft statt nur „Server antwortet“: Netz da, Server erreichbar UND gültige Cloud-Anmeldung.
+ * Ein Tablet ohne Sitzung (gespeicherte, aber nicht erneuerbare Anmeldung) gilt als „no-login“, nicht als online.
+ */
+export async function checkCloudState(): Promise<CloudState> {
+  if (!(await isReachable())) return 'offline';
+  if (!supabase) return 'ready';
+  try {
+    const { data } = await supabase.auth.getSession();
+    return data.session ? 'ready' : 'no-login';
+  } catch {
+    return 'no-login';
+  }
+}
+
+/** Netz-/Anmeldefehler erkennen: dann kurz warten statt Fehlermeldung als Datenproblem. */
+function isAuthError(error: unknown): boolean {
+  const code = String((error as { code?: unknown } | null)?.code ?? '');
+  const message = errorMessage(error);
+  return code === '42501' || code === 'PGRST301' || /JWT|permission denied|missing sub claim/i.test(message);
+}
+
 function transactionEntry(t: Transaction): OutboxEntry {
   return { table: 'pos_transactions', row: { id: t.id, booking_generation: knownBookingReset().generation, location: t.location, timestamp: t.timestamp, data: t } };
 }
@@ -69,16 +95,25 @@ function snapshotOf(transactions: Transaction[], cashSessions: CashSession[]): S
 
 // Returns whether the app can reach the cloud. The reset marker is always
 // reconciled before upload, so an offline queue cannot revive deleted bookings.
+// 1.12.: Upload und Download getrennt: ein Fehler beim Download stoppt nie das Hochladen.
 async function uploadPendingChanges(reconcileReset: () => Promise<void>, pullCloudData: () => Promise<void>): Promise<SyncResult> {
   try {
     await reconcileReset();
     let processed = await flushOutbox();
     while (processed > 0) processed = await flushOutbox();
+    reportSyncError(null);
+  } catch (err) {
+    console.warn('Cloud-Sync pausiert, neuer Versuch folgt automatisch.', err);
+    if (isAuthError(err)) updateSyncStatus({ state: 'no-login' });
+    reportSyncError(errorMessage(err));
+    return { ok: false, error: errorMessage(err) };
+  }
+  try {
     await pullCloudData();
     return { ok: true };
   } catch (err) {
-    console.warn('Cloud-Sync pausiert, neuer Versuch folgt automatisch.', err);
-    return { ok: false, error: errorMessage(err) };
+    console.warn('Cloud-Download pausiert (Upload erledigt), neuer Versuch folgt automatisch.', err);
+    return { ok: false, error: `Download: ${errorMessage(err)}` };
   }
 }
 
@@ -102,6 +137,12 @@ function withSyncTimeout(work: Promise<SyncResult>, ms = 90_000): Promise<SyncRe
   return Promise.race([work, limit]).finally(() => window.clearInterval(checker));
 }
 
+/** Datum (YYYY-MM-DD, Ortszeit) vor `days` Tagen – Grenze für den schrittweisen Kassen-Download. */
+function recentDate(days: number): string {
+  const d = new Date(Date.now() - days * 86_400_000);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
 export function useCloudSync(
   transactions: Transaction[],
   cashSessions: CashSession[],
@@ -123,6 +164,9 @@ export function useCloudSync(
   const offlineSinceRef = useRef(false);
   const snapshotRef = useRef<Snapshot | null>(null);
   const newestPulledRef = useRef<number | null>(null);
+  /** 1.12.: Cloud-Zeitstempel (synced_at) des neuesten geladenen Bons; danach nur noch Neues laden statt Gesamthistorie. */
+  const pullCursorRef = useRef<string | null>(null);
+  const uploadInFlightRef = useRef<Promise<SyncResult> | null>(null);
   // The latest React state is used when a cloud reset arrives during a sync.
   // A closure captured before the network request may omit recently entered sales.
   const financialSnapshotRef = useRef({ transactions, cashSessions });
@@ -132,10 +176,18 @@ export function useCloudSync(
   const onReconnectSyncedRef = useRef(onReconnectSynced);
   onReconnectSyncedRef.current = onReconnectSynced;
 
-  const pullBookings = useCallback(async (preserveExistingSessions = false) => {
+  const pullBookings = useCallback(async (preserveExistingSessions = false, full = false) => {
     const generation = knownBookingReset().generation;
     // A full pull includes receipts uploaded by another device after an offline period.
-    const cloud = await fetchCloudData(null, generation);
+    // 1.12.: Erster Abruf nach dem Start vollständig, danach nur Neues (nach Cloud-Eingang synced_at, damit auch spät
+    // hochgeladene Offline-Bons anderer Geräte ankommen) und nur offene bzw. junge Kassen. Spart Zeit und Datenmenge.
+    const cursor = full ? null : pullCursorRef.current;
+    const cloud = await fetchCloudData(null, generation, cursor === null ? undefined : {
+      sinceSyncedAt: new Date(Date.parse(cursor) - PULL_OVERLAP_MS).toISOString(),
+      recentSessionsSince: recentDate(3),
+      knownClosedSessionIds: financialSnapshotRef.current.cashSessions.filter((s) => s.closed).map((s) => s.id),
+      localOpenSessionIds: financialSnapshotRef.current.cashSessions.filter((s) => !s.closed).map((s) => s.id),
+    });
     const pending = await readPendingOutbox();
     if (cloud.generation !== knownBookingReset().generation || restorePausedRef.current || rebaseAfterRestoreRef.current) {
       throw new Error('Der Kassenstand hat sich geändert. Bitte den Download erneut starten.');
@@ -148,6 +200,12 @@ export function useCloudSync(
     mergeCloudData({ ...cloud, pendingSessionIds });
     if (cloud.newestTransactionTimestamp !== null) {
       newestPulledRef.current = Math.max(newestPulledRef.current ?? 0, cloud.newestTransactionTimestamp);
+    }
+    if (cloud.newestSyncedAt && (!pullCursorRef.current || cloud.newestSyncedAt > pullCursorRef.current)) {
+      pullCursorRef.current = cloud.newestSyncedAt;
+    } else if (!pullCursorRef.current && cloud.newestSyncedAt === null && cursor === null) {
+      // Leere Cloud: ab jetzt schrittweise.
+      pullCursorRef.current = new Date(0).toISOString();
     }
   }, [mergeCloudData]);
 
@@ -167,7 +225,7 @@ export function useCloudSync(
     if (firstSetup && !financialSnapshotRef.current.transactions.length && !financialSnapshotRef.current.cashSessions.length) {
       saveJSON(STORAGE_KEYS.cloudBackfilled, true);
     }
-    await pullBookings();
+    await pullBookings(false, true);
   }, [testMode, firstSetup, pullBookings]);
 
   const flush = useCallback((duringStartup = false): Promise<SyncResult> => {
@@ -177,7 +235,8 @@ export function useCloudSync(
       return Promise.resolve({ ok: true });
     }
     inFlightRef.current ??= withSyncTimeout((async () => {
-      const catalogResult = await syncCatalog();
+      // 1.12.: Zuerst die Warteschlange (Buchungen sichern), danach Katalog und Download. Ein hängender oder
+      // fehlerhafter Katalog-Abgleich hält das Hochladen nie mehr auf.
       const bookingResult = await uploadPendingChanges(async () => {
       if (testMode) return;
       const latestReset = await fetchLatestBookingReset();
@@ -223,8 +282,11 @@ export function useCloudSync(
           rememberBookingReset(latestReset);
         }
         newestPulledRef.current = null;
+        if (generationChanged) pullCursorRef.current = null;
       }
       }, () => testMode ? Promise.resolve() : pullBookings(duringStartup));
+      let catalogResult: CatalogSyncResult;
+      try { catalogResult = await syncCatalog(); } catch (catalogError) { catalogResult = { ok: false, error: errorMessage(catalogError) } as CatalogSyncResult; }
       if (!bookingResult.ok) return bookingResult;
       if (!catalogResult.ok) {
         return { ok: false, error: `Artikel-Synchronisierung: ${catalogResult.error ?? 'Unbekannter Fehler.'}` };
@@ -245,6 +307,34 @@ export function useCloudSync(
     return inFlightRef.current;
   }, [testMode, firstSetup, pullBookings, syncCatalog, applyCloudBookingReset]);
 
+  /**
+   * 1.12.: Nur hochladen – sofort nach jeder Buchung, bei Rückkehr in die App und alle 15 s, solange etwas wartet.
+   * Vorher kurzer Reset-Abgleich (Schutz: keine gelöschten Buchungen wiederbeleben); hat sich der Reset-Stand
+   * geändert, übernimmt der vollständige Abgleich.
+   */
+  const uploadNow = useCallback((): Promise<SyncResult> => {
+    if (firstSetup || testMode || !supabase) return Promise.resolve({ ok: true });
+    if (restorePausedRef.current || rebaseAfterRestoreRef.current) return Promise.resolve({ ok: true });
+    uploadInFlightRef.current ??= withSyncTimeout((async (): Promise<SyncResult> => {
+      try {
+        const latestReset = await fetchLatestBookingReset();
+        const known = knownBookingReset();
+        if (latestReset && (latestReset.generation > known.generation || latestReset.resetAt > known.resetAt)) return flush();
+        let processed = await flushOutbox();
+        while (processed > 0) processed = await flushOutbox();
+        reportSyncError(null);
+        return { ok: true };
+      } catch (err) {
+        if (isAuthError(err)) updateSyncStatus({ state: 'no-login' });
+        reportSyncError(errorMessage(err));
+        return { ok: false, error: errorMessage(err) };
+      }
+    })()).finally(() => {
+      uploadInFlightRef.current = null;
+    });
+    return uploadInFlightRef.current;
+  }, [firstSetup, testMode, flush]);
+
   const pauseSyncForRestore = useCallback(async () => {
     restorePausedRef.current = true;
     const activeSync = inFlightRef.current;
@@ -252,25 +342,41 @@ export function useCloudSync(
   }, []);
 
   const resumeSyncAfterRestore = useCallback(() => {
+    pullCursorRef.current = null;
     rebaseAfterRestoreRef.current = true;
     restorePausedRef.current = false;
   }, []);
 
+  const uploadNowRef = useRef(uploadNow);
+  uploadNowRef.current = uploadNow;
   useEffect(() => {
     let cancelled = false;
     const check = async () => {
-      const ok = await isReachable();
-      if (!cancelled) setOnline(ok);
+      const state = await checkCloudState();
+      if (cancelled) return;
+      setOnline(state !== 'offline');
+      const was = getSyncStatus().state;
+      updateSyncStatus({ state });
+      try { updateSyncStatus({ pending: (await readPendingOutbox()).length }); } catch { /* unbekannt */ }
+      // Sobald bereit: sofort leeren (auch beim Wechsel no-login -> ready nach neuer Anmeldung).
+      if (state === 'ready' && (was !== 'ready' || getSyncStatus().pending !== 0)) void uploadNowRef.current();
     };
     void check();
     const id = window.setInterval(check, PING_INTERVAL_MS);
+    const onVisible = () => { if (document.visibilityState === 'visible') void check(); };
     window.addEventListener('online', check);
     window.addEventListener('offline', check);
+    document.addEventListener('visibilitychange', onVisible);
+    const auth = supabase?.auth.onAuthStateChange((event) => {
+      if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED' || event === 'SIGNED_OUT') void check();
+    });
     return () => {
       cancelled = true;
       window.clearInterval(id);
       window.removeEventListener('online', check);
       window.removeEventListener('offline', check);
+      document.removeEventListener('visibilitychange', onVisible);
+      auth?.data.subscription.unsubscribe();
     };
   }, []);
 
@@ -312,7 +418,7 @@ export function useCloudSync(
       snapshotRef.current = snapshotOf(transactions, cashSessions);
       if (loadJSON<boolean>(STORAGE_KEYS.cloudBackfilled, false)) return;
       const everything = [...transactions.map(transactionEntry), ...cashSessions.map(sessionEntry)];
-      enqueueEntries(everything)
+      enqueueEntries(everything, { mirror: false })
         .then(() => saveJSON(STORAGE_KEYS.cloudBackfilled, true))
         .then(() => flush())
         .catch((err) => console.error('Cloud-Übertragung der bestehenden Daten fehlgeschlagen.', err));
@@ -326,9 +432,9 @@ export function useCloudSync(
     const entries = [...newTransactions.map(transactionEntry), ...changedSessions.map(sessionEntry)];
     if (entries.length === 0) return;
     enqueueEntries(entries)
-      .then(() => flush())
+      .then(() => uploadNow())
       .catch((err) => console.error('Speichern in der Warteschlange fehlgeschlagen.', err));
-  }, [transactions, cashSessions, testMode, firstSetup, flush]);
+  }, [transactions, cashSessions, testMode, firstSetup, flush, uploadNow]);
 
   return { online, syncNow: flush, downloadBookings, pauseSyncForRestore, resumeSyncAfterRestore };
 }

@@ -61,8 +61,9 @@ export function CartItemRow({ item, onInc, onDec, onRemove, onSetQuantity, onEdi
           )}
         </div>
       </div>
-      {/* SCHUSS mittig in der Zeile, passt sich der Breite an. */}
-      <div className="flex min-w-0 flex-1 justify-center">
+      {/* SCHUSS mittig in der Zeile. 1.12.: nie schmaler als der Knopf selbst (ragte sonst in „−“ hinein);
+          bei Platzmangel wird stattdessen der Artikelname gekürzt. */}
+      <div className="flex flex-[1_0_auto] justify-center">
         {onEditShot && !item.isPfandRetoure && (
           <ShotButton size="md" onClick={onEditShot} label={item.shot ? `${item.product.name}: SCHUSS ändern` : `${item.product.name}: SCHUSS hinzufügen`} />
         )}

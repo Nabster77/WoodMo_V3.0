@@ -64,12 +64,53 @@ export function loadJSON<T>(key: string, fallback: T): T {
   }
 }
 
+/** Letzter Schreibfehler (z. B. Speicher voll). Wird in der Diagnose angezeigt, statt still verschluckt zu werden. */
+let lastStorageProblem: { key: string; at: number; message: string } | null = null;
+export function getStorageProblem(): { key: string; at: number; message: string } | null {
+  return lastStorageProblem;
+}
+
+/**
+ * Katalog-Sicherungskopien (pos_catalog_backup_<Zeit>) sind reine Zusatzkopien des Artikelkatalogs und
+ * enthalten die Artikelbilder. Sie belegten den knappen Browserspeicher (ca. 5 Mio. Zeichen) und wurden
+ * nie aufgeräumt. Behalten werden nur die neuesten `keepNewest`; Kassendaten werden hier nie angefasst.
+ */
+export function pruneCatalogBackups(keepNewest = 1): number {
+  try {
+    const prefix = STORAGE_KEYS.catalogBackupPrefix;
+    const keys: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith(prefix)) keys.push(k);
+    }
+    keys.sort((a, b) => Number(b.slice(prefix.length)) - Number(a.slice(prefix.length)));
+    const drop = keys.slice(Math.max(0, keepNewest));
+    drop.forEach(k => localStorage.removeItem(k));
+    return drop.length;
+  } catch {
+    return 0;
+  }
+}
+
 export function saveJSON<T>(key: string, value: T): void {
   if (testModeActive && EPHEMERAL_KEYS.has(key)) return;
+  const text = JSON.stringify(value);
   try {
-    localStorage.setItem(key, JSON.stringify(value));
-  } catch {
-    // storage full or unavailable — silently ignore
+    localStorage.setItem(key, text);
+    if (lastStorageProblem?.key === key) lastStorageProblem = null;
+  } catch (firstError) {
+    let error: unknown = firstError;
+    // Speicher voll: zuerst die Katalog-Zusatzkopien freigeben (Kassendaten bleiben unberührt), dann erneut versuchen.
+    if (!key.startsWith(STORAGE_KEYS.catalogBackupPrefix) && pruneCatalogBackups(0) > 0) {
+      try {
+        localStorage.setItem(key, text);
+        if (lastStorageProblem?.key === key) lastStorageProblem = null;
+        return;
+      } catch (retryError) {
+        error = retryError;
+      }
+    }
+    lastStorageProblem = { key, at: Date.now(), message: error instanceof Error ? error.message : String(error) };
   }
 }
 

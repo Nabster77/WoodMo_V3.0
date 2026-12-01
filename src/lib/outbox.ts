@@ -1,6 +1,7 @@
 import { supabase } from '@/lib/supabaseClient';
 import { canClearResetQuarantine, isStaleOutboxEntry, summarizeResetQuarantine, type ResetQuarantineEntry } from '@/lib/resetQuarantine';
 import { mirrorOfflineEntries } from '@/lib/offlineBackup';
+import { updateSyncStatus } from '@/lib/syncStatus';
 
 const DB_NAME = 'tablet-kasse-sync';
 const STORE = 'outbox';
@@ -55,7 +56,11 @@ function transactionDone(tx: IDBTransaction): Promise<void> {
   });
 }
 
-export async function enqueueEntries(entries: OutboxEntry[]): Promise<void> {
+/**
+ * 30.11.: `mirror: false` für die Erstübertragung bestehender Daten (Backfill): Diese Einträge liegen bereits im Gerät
+ * und meist schon in der Cloud. Tausende Dateien in den Ordner zu schreiben blockierte auf Tablets den Upload.
+ */
+export async function enqueueEntries(entries: OutboxEntry[], options: { mirror?: boolean } = {}): Promise<void> {
   if (entries.length === 0) return;
   const db = await openDb();
   const fence = resetFenceGeneration;
@@ -74,6 +79,7 @@ export async function enqueueEntries(entries: OutboxEntry[]): Promise<void> {
   }
   await transactionDone(tx);
   if (hasStale) window.dispatchEvent(new Event(RESET_QUARANTINE_EVENT));
+  if (options.mirror === false) return;
   void mirrorPendingEntries(entries.filter(entry => !hasStale || !isStaleOutboxEntry(entry, fence)));
 }
 
@@ -236,41 +242,64 @@ export function flushOutbox(): Promise<number> {
   return flushing;
 }
 
+/**
+ * 1.12.: Zurückgehaltene Einträge. Ein einzelner Eintrag, den die Cloud wegen seines Inhalts ablehnt
+ * (Datenfehler/Schutzregel), blockiert nie den Rest: er bleibt in der Warteschlange gespeichert, wird
+ * sichtbar gemeldet und nach 5 Minuten erneut versucht. Netz- oder Anmeldefehler halten dagegen den
+ * ganzen Durchlauf an (neuer Versuch folgt automatisch).
+ */
+const REJECT_RETRY_MS = 5 * 60_000;
+const rejected = new Map<string, { id: string; table: string; reason: string; until: number }>();
+const rowKey = (entry: OutboxEntry) => `${entry.table}:${entry.row.id}`;
+
+function errorText(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  if (typeof error === 'object' && error !== null && 'message' in error) return String((error as { message: unknown }).message);
+  return String(error);
+}
+
+/** Inhaltlicher Fehler eines Datensatzes (Postgres 22…/23…/P0…), kein Netz-/Anmeldeproblem. */
+function isRowDataError(error: unknown): boolean {
+  const code = String((error as { code?: unknown } | null)?.code ?? '');
+  return /^(22|23|P0)/.test(code);
+}
+
+function isActiveSession(row: OutboxEntry['row']): boolean {
+  const session = row.data as Record<string, unknown> | undefined;
+  return !!session && session.closed !== true && session.discarded !== true &&
+    !session.closedAt && !session.dailyCloseFinalizedAt && !session.dailyCloseSnapshot;
+}
+
 async function uploadQueuedBatch(): Promise<number> {
   if (!supabase) return 0;
   const db = await openDb();
 
   const readTx = db.transaction(STORE, 'readonly');
   const store = readTx.objectStore(STORE);
-  const keysRequest = store.getAllKeys(null, BATCH_SIZE);
-  const entriesRequest = store.getAll(null, BATCH_SIZE);
+  const keysRequest = store.getAllKeys();
+  const entriesRequest = store.getAll();
   await transactionDone(readTx);
 
-  const keys = keysRequest.result;
-  const entries = entriesRequest.result as OutboxEntry[];
-  if (keys.length === 0) return 0;
-  await mirrorPendingEntries(entries);
-
-  const latestByTable = new Map<CloudTable, Map<string, OutboxEntry['row']>>();
-  for (const entry of entries) {
-    let rows = latestByTable.get(entry.table);
-    if (!rows) {
-      rows = new Map();
-      latestByTable.set(entry.table, rows);
-    }
-    rows.set(entry.row.id, entry.row);
+  const allKeys = keysRequest.result;
+  const allEntries = entriesRequest.result as OutboxEntry[];
+  if (allKeys.length === 0) {
+    rejected.clear();
+    updateSyncStatus({ pending: 0, held: [], lastEmptyAt: Date.now() });
+    return 0;
   }
+  // 30.11.: Kein Warten auf das Ordner-Backup. Jeder Eintrag wird schon beim Einreihen (enqueueEntries) in den Ordner
+  // gesichert; der Upload darf nie von langsamen oder hängenden Dateizugriffen abhängen.
 
-  // Never upload a new active till if the cloud already holds a different
-  // active till at that location. Prevent partial uploads of sales first.
-  // Conflicting offline records remain queued for explicit reconciliation.
-  const queuedSessions = [...(latestByTable.get('pos_cash_sessions')?.values() ?? [])];
-  const active = (row: OutboxEntry['row']) => {
-    const session = row.data as Record<string, unknown> | undefined;
-    return session && session.closed !== true && session.discarded !== true &&
-      !session.closedAt && !session.dailyCloseFinalizedAt && !session.dailyCloseSnapshot;
-  };
-  const openingSessions = queuedSessions.filter(active);
+  const now = Date.now();
+  for (const [key, value] of rejected) if (value.until <= now) rejected.delete(key);
+  const candidates = allEntries.map((entry, index) => ({ entry, key: allKeys[index] }))
+    .filter(({ entry }) => !rejected.has(rowKey(entry)));
+
+  // Neuester Stand je offener Kasse aus der GANZEN Warteschlange (nicht nur aus einem Paket).
+  const latestSession = new Map<string, OutboxEntry['row']>();
+  for (const { entry } of candidates) if (entry.table === 'pos_cash_sessions') latestSession.set(entry.row.id, entry.row);
+  const openingSessions = [...latestSession.values()].filter(isActiveSession);
+
   // 24.11.: Ein offener Kassenstand, den die Cloud für DIESELBE Kasse bereits
   // abgeschlossen hat, ist überholt (z. B. alter Browser-Tab). Er darf die
   // Warteschlange nicht blockieren: ins Archiv („überholt“), nicht löschen,
@@ -282,27 +311,32 @@ async function uploadQueuedBatch(): Promise<number> {
       .in('id', openingSessions.map((row) => row.id));
     if (sameError) throw sameError;
     const closedInCloud = new Set((sameCloud ?? [])
-      .filter((row) => !active({ id: row.id, booking_generation: 0, location: '', data: row.data }))
+      .filter((row) => !isActiveSession({ id: row.id, booking_generation: 0, location: '', data: row.data }))
       .map((row) => row.id as string));
     if (closedInCloud.size) {
       const tx = db.transaction([STORE, QUARANTINE_STORE], 'readwrite');
-      const store = tx.objectStore(STORE);
+      const writeStore = tx.objectStore(STORE);
       const quarantine = tx.objectStore(QUARANTINE_STORE);
       const when = Date.now();
-      entries.forEach((entry, index) => {
-        if (entry.table !== 'pos_cash_sessions' || !closedInCloud.has(entry.row.id) || !active(entry.row)) return;
+      for (const { entry, key } of candidates) {
+        if (entry.table !== 'pos_cash_sessions' || !closedInCloud.has(entry.row.id) || !isActiveSession(entry.row)) continue;
         quarantine.put({
           key: 'superseded:' + crypto.randomUUID(), archivedAt: when,
           targetGeneration: Number(entry.row.booking_generation) || 0, kind: 'superseded-session', entry,
         } satisfies ResetQuarantineEntry);
-        store.delete(keys[index]);
-      });
+        writeStore.delete(key);
+      }
       await transactionDone(tx);
       window.dispatchEvent(new Event(RESET_QUARANTINE_EVENT));
       // Diesen Durchlauf neu beginnen, damit nur die verbliebenen Einträge zählen.
       return uploadQueuedBatch();
     }
   }
+
+  // 1.12.: Kassenkonflikt (andere offene Cloud-Kasse am selben Standort oder zwei lokale Öffnungen) hält NUR die
+  // strittige Kassenöffnung zurück. Verkäufe gehen immer in die Cloud (Entscheidung Nutzer 1.12.: Daten sicher auf
+  // Server und Tablet). Die Kasse bleibt in der Warteschlange gespeichert und wird sichtbar gemeldet.
+  const heldSessions = new Map<string, string>();
   if (openingSessions.length) {
     const locations = [...new Set(openingSessions.map((row) => String(row.location)))];
     const generation = openingSessions[0].booking_generation;
@@ -316,26 +350,50 @@ async function uploadQueuedBatch(): Promise<number> {
       .in('location', locations)
       .eq('data->>closed', 'false');
     if (readError) throw readError;
+    const queuedSessions = [...latestSession.values()];
     for (const opening of openingSessions) {
       const otherLocal = openingSessions.find((row) => row.id !== opening.id && row.location === opening.location);
       if (otherLocal) {
-        throw new Error(`Zwei verschiedene lokale Kassenöffnungen für ${opening.location}. Keine Daten wurden verworfen.`);
+        heldSessions.set(opening.id, `Zwei verschiedene lokale Kassenöffnungen für ${opening.location}. Keine Daten wurden verworfen.`);
+        continue;
       }
       // Only a different open till at the SAME location is a conflict. Friedrichshafen
       // and Bregenz are open at the same time; the cloud query covers all queued locations.
       const otherCloud = (cloudSessions ?? []).find((row) =>
         row.id !== opening.id && row.location === opening.location &&
-        active({ id: row.id, booking_generation: generation, location: row.location, data: row.data }));
+        isActiveSession({ id: row.id, booking_generation: generation, location: row.location, data: row.data }));
       if (otherCloud) {
         // A queued close of the old cloud till can legitimately precede the
         // new opening. The close is uploaded first, then the new opening.
-        const queuedClose = queuedSessions.find((row) => row.id === otherCloud.id && !active(row));
+        const queuedClose = queuedSessions.find((row) => row.id === otherCloud.id && !isActiveSession(row));
         if (!queuedClose) {
-          throw new Error(`Kassenkonflikt in ${opening.location}: Cloud-Kasse ${otherCloud.id} ist noch offen. Die neue lokale Kasse ${opening.id} bleibt offline gespeichert. Bitte nicht löschen; bestehenden Kassenstatus abgleichen.`);
+          heldSessions.set(opening.id, `Kassenkonflikt in ${opening.location}: Cloud-Kasse ${otherCloud.id} ist noch offen. Die lokale Kasse ${opening.id} bleibt offline gespeichert; ihre Verkäufe werden trotzdem übertragen. Bitte Kassenstatus abgleichen.`);
         }
       }
     }
   }
+
+  const uploadable = candidates.filter(({ entry }) => !(entry.table === 'pos_cash_sessions' && heldSessions.has(entry.row.id)));
+  const batch = uploadable.slice(0, BATCH_SIZE);
+  const latestByTable = new Map<CloudTable, Map<string, OutboxEntry['row']>>();
+  for (const { entry } of batch) {
+    let rows = latestByTable.get(entry.table);
+    if (!rows) {
+      rows = new Map();
+      latestByTable.set(entry.table, rows);
+    }
+    rows.set(entry.row.id, entry.row);
+  }
+
+  let uploaded = 0;
+  let newlyRejected = 0;
+  const removeConfirmed = async (table: CloudTable, ids: Set<string>) => {
+    if (!ids.size) return;
+    const deleteTx = db.transaction(STORE, 'readwrite');
+    const deleteStore = deleteTx.objectStore(STORE);
+    for (const { entry, key } of batch) if (entry.table === table && ids.has(entry.row.id)) { deleteStore.delete(key); uploaded++; }
+    await transactionDone(deleteTx);
+  };
 
   // Sessions must be acknowledged before their sales (and before a new
   // session can be safely used on another device).
@@ -343,18 +401,44 @@ async function uploadQueuedBatch(): Promise<number> {
     const rows = latestByTable.get(table);
     if (!rows?.size) continue;
     const { data, error } = await supabase.from(table).upsert([...rows.values()], { onConflict: 'id' }).select('id');
-    if (error) throw error;
-    const confirmed = new Set(data?.map(row => row.id));
-    if ([...rows.keys()].some(id => !confirmed.has(id))) {
-      throw new Error('Die KassenCloud hat nicht alle übertragenen Vorgänge bestätigt.');
+    if (!error) {
+      const confirmed = new Set((data ?? []).map(row => row.id as string));
+      if ([...rows.keys()].some(id => !confirmed.has(id))) {
+        throw new Error('Die KassenCloud hat nicht alle übertragenen Vorgänge bestätigt.');
+      }
+      await removeConfirmed(table, confirmed);
+      continue;
     }
-    const deleteTx = db.transaction(STORE, 'readwrite');
-    const deleteStore = deleteTx.objectStore(STORE);
-    entries.forEach((entry, index) => { if (entry.table === table) deleteStore.delete(keys[index]); });
-    await transactionDone(deleteTx);
+    if (!isRowDataError(error)) throw error;
+    // Inhaltlicher Fehler im Paket: einzeln übertragen, damit gute Einträge nicht am schlechten hängen bleiben.
+    const confirmed = new Set<string>();
+    try {
+      for (const row of rows.values()) {
+        const single = await supabase.from(table).upsert([row], { onConflict: 'id' }).select('id');
+        if (!single.error && single.data?.some(r => r.id === row.id)) { confirmed.add(row.id); continue; }
+        if (single.error && !isRowDataError(single.error)) throw single.error;
+        rejected.set(`${table}:${row.id}`, {
+          id: row.id, table, until: Date.now() + REJECT_RETRY_MS,
+          reason: `Von der Cloud abgelehnt: ${single.error ? errorText(single.error) : 'nicht bestätigt'}`.slice(0, 240),
+        });
+        newlyRejected++;
+      }
+    } finally {
+      await removeConfirmed(table, confirmed);
+    }
   }
 
-  return keys.length;
+  const held = [
+    ...[...heldSessions].map(([id, reason]) => ({ id, table: 'pos_cash_sessions', reason })),
+    ...[...rejected.values()].map(({ id, table, reason }) => ({ id, table, reason })),
+  ];
+  const pending = allKeys.length - uploaded;
+  updateSyncStatus({
+    pending, held,
+    ...(uploaded > 0 ? { lastUploadAt: Date.now() } : {}),
+    ...(uploadable.length <= batch.length && newlyRejected === 0 ? { lastEmptyAt: Date.now() } : {}),
+  });
+  return uploaded + newlyRejected;
 }
 
 /**

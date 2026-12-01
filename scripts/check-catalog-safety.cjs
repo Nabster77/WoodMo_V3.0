@@ -18,7 +18,7 @@ async function main() {
  let cloud = [], local, pushes=0, imports=0;
  const stubs = {
   supabaseClient:{supabase:{}},
-  storage:{STORAGE_KEYS:{catalogSync:'sync',catalogBackupPrefix:'backup-'},loadJSON:(k,f)=>storage.get(k)??f,saveJSON:(k,v)=>storage.set(k,structuredClone(v))},
+  storage:{STORAGE_KEYS:{catalogSync:'sync',catalogBackupPrefix:'backup-'},loadJSON:(k,f)=>storage.get(k)??f,saveJSON:(k,v)=>storage.set(k,structuredClone(v)),pruneCatalogBackups:()=>0},
   catalogCloud:{fetchCatalogRows:async()=>structuredClone(cloud),pushCatalogRows:async()=>{pushes++;},commitCatalogImport:async(expected,rows)=>{
    imports++; if(JSON.stringify(expected)!==JSON.stringify(cloud)) throw new Error('Cloud-Konflikt');
    const map=new Map(cloud.map(r=>[sync.keyOf(r.kind,r.id),r])); rows.forEach(r=>map.set(sync.keyOf(r.kind,r.id),{...r,updated_at:200})); cloud=[...map.values()]; return structuredClone(cloud);

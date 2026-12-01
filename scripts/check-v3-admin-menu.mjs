@@ -12,7 +12,7 @@ const titleIndex = header.indexOf('<h1');
 const homeIndex = header.indexOf('aria-label="Zur Startseite"');
 const menuIndex = header.indexOf("aria-label={tab === 'admin'");
 const syncIndex = header.indexOf('aria-label="Cloud synchronisieren"');
-const statusIndex = header.indexOf('title={!online ?');
+const statusIndex = header.indexOf('<span role="status" title={title}');
 assert(logoIndex >= 0 && logoIndex < titleIndex && titleIndex < homeIndex &&
   homeIndex < menuIndex && menuIndex < syncIndex && syncIndex < statusIndex,
   'Brand/title/Home/menu must be on left; Sync and Cloud remain on right.');

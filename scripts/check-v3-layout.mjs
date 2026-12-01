@@ -5,8 +5,10 @@ import { readFileSync } from 'node:fs';
 const home = readFileSync('src/components/WoodmoHome.tsx','utf8');
 assert.equal((home.match(/<button type="button" onClick=\{on(Cash|Admin)\}/g) ?? []).length, 2,
   'Home has exactly two main tiles.');
-assert.equal((home.match(/<button type="button" onClick=/g) ?? []).length, 4,
-  'Besides the two tiles only the small Update and Setup links exist.');
+assert.equal((home.match(/<button type="button" onClick=/g) ?? []).length, 5,
+  'Besides the two tiles only the small Update and Setup links and (bei Cloud-Fehler) „Cloud neu anmelden“ exist.');
+assert.match(home, /status === 'error' && <button type="button" onClick=\{\(\) => window\.dispatchEvent\(new Event\('woodmo:cloud-login'\)\)\}/,
+  '„Cloud neu anmelden“ erscheint nur bei Cloud-Fehler.');
 assert.match(home, /onClick=\{onUpdate\}/);
 assert.match(home, /onClick=\{onSetup\}/);
 assert.match(home, /text-\[11px\] font-semibold gx-muted/, 'Update-Zentrale link stays small and unobtrusive.');
@@ -60,3 +62,5 @@ const journalPdfSrc = readFileSync('src/lib/journalPdf.ts','utf8');
 assert.equal((journalPdfSrc.match(/Gesamt kassiert \(inkl\. Pfand\)/g) ?? []).length, 3, 'Journal-PDF: Gesamt kassiert je Standort, gesamt und im Vergleich');
 assert.match(closeDialog, /Gesamt kassiert \(inkl\. Pfand\) = Bar \+ Karte<\/span><span>\$\{formatCurrency\(Math\.round\(\(sums\.txTotal \+ pfandBalance\)/, 'Tagesabschluss-PDF: Gesamt kassiert');
 console.log('V3-LAYOUT: Home mit zwei Kacheln, Login/Home, Warenkorb-Erhalt bei Navigation, 65/35-Aufteilung und Kassenfunktionen geprüft.');
+// 1.12.: SCHUSS-Knopf im Warenkorb darf nicht in die Mengen-Knöpfe hineinlaufen (Spalte schrumpft nie unter Knopfbreite).
+assert.match(readFileSync('src/components/POS/CartItemRow.tsx','utf8'), /className="flex flex-\[1_0_auto\] justify-center"/);

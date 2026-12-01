@@ -3,8 +3,11 @@ import type { Session } from '@supabase/supabase-js';
 import { Loader2, LogIn, AlertTriangle } from 'lucide-react';
 import { supabase } from '@/lib/supabaseClient';
 import { readStoredAuthUser, type StoredAuthUser } from '@/lib/storedAuthSession';
+import { isReachable } from '@/hooks/useCloudSync';
 
 const ACCOUNT_DOMAIN = 'kasse.local';
+/** Ereignis, mit dem „Cloud neu anmelden“ (Startbildschirm) das Anmeldefenster öffnet. */
+export const CLOUD_LOGIN_EVENT = 'woodmo:cloud-login';
 
 interface Props {
   children: (adminStartup: boolean) => ReactNode;
@@ -14,6 +17,8 @@ export function CloudLoginGate({ children }: Props) {
   const [session, setSession] = useState<Session | null | undefined>(undefined);
   /** Gespeicherte Anmeldung, die gerade nicht erneuert werden konnte (offline/Neustart): Kasse läuft weiter, kein Anmeldefenster. */
   const [stored, setStored] = useState<StoredAuthUser | null>(null);
+  /** 30.11.: Anmeldefenster über der laufenden Kasse (Kasse bleibt geöffnet, Warenkorb und Buchungen bleiben unberührt). */
+  const [loginOpen, setLoginOpen] = useState(false);
 
   useEffect(() => {
     if (!supabase) return;
@@ -40,6 +45,35 @@ export function CloudLoginGate({ children }: Props) {
     };
   }, []);
 
+  // Ohne gültige Sitzung (gespeicherte Anmeldung, aber nicht erneuerbar) läuft die Kasse weiter, lädt aber nichts
+  // in die Cloud hoch. 1.12.: Ist der Server erreichbar und klappt eine Erneuerung nicht, kommt das Anmeldefenster
+  // SOFORT (nicht erst nach 5 Minuten). Offline bleibt es zu (dann ist fehlende Erneuerung normal).
+  // „Später“ schließt es für 10 Minuten.
+  const noSession = !!supabase && session === null;
+  const [snoozedUntil, setSnoozedUntil] = useState(0);
+  useEffect(() => {
+    if (!noSession) { setLoginOpen(false); return; }
+    let cancelled = false;
+    const probe = async () => {
+      if (Date.now() < snoozedUntil || !(await isReachable())) return;
+      const refreshed = await supabase!.auth.refreshSession().catch(() => null);
+      if (cancelled || refreshed?.data.session) return;
+      setLoginOpen(true);
+    };
+    void probe();
+    const repeat = window.setInterval(() => { void probe(); }, 60_000);
+    return () => { cancelled = true; window.clearInterval(repeat); };
+  }, [noSession, snoozedUntil]);
+  // „Cloud neu anmelden“ vom Startbildschirm: ohne Sitzung Anmeldefenster, mit Sitzung nur Erneuerung versuchen.
+  useEffect(() => {
+    const manual = () => {
+      if (noSession) setLoginOpen(true);
+      else void supabase?.auth.refreshSession().catch(() => undefined);
+    };
+    window.addEventListener(CLOUD_LOGIN_EVENT, manual);
+    return () => window.removeEventListener(CLOUD_LOGIN_EVENT, manual);
+  }, [noSession]);
+
   if (!supabase) return children(false);
   if (session === undefined) {
     return (
@@ -48,12 +82,19 @@ export function CloudLoginGate({ children }: Props) {
       </div>
     );
   }
-  if (!session && stored) return <div className="contents" key={stored.id}>{children(stored.email.toLowerCase() === `admin@${ACCOUNT_DOMAIN}`)}</div>;
+  if (!session && stored) {
+    return (
+      <div className="contents" key={stored.id}>
+        {children(stored.email.toLowerCase() === `admin@${ACCOUNT_DOMAIN}`)}
+        {loginOpen && <LoginForm overlay onClose={() => { setLoginOpen(false); setSnoozedUntil(Date.now() + 10 * 60_000); }} />}
+      </div>
+    );
+  }
   if (!session) return <LoginForm />;
   return <div className="contents" key={session.user.id}>{children(session.user.email?.toLowerCase() === `admin@${ACCOUNT_DOMAIN}`)}</div>;
 }
 
-function LoginForm() {
+function LoginForm({ overlay = false, onClose }: { overlay?: boolean; onClose?: () => void } = {}) {
   const [username, setUsername] = useState('Admin');
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -78,7 +119,9 @@ function LoginForm() {
   }
 
   return (
-    <div className="flex h-dvh items-center justify-center bg-gray-100 p-4 dark:bg-gray-900">
+    <div className={overlay
+      ? 'fixed inset-0 z-[10000] flex items-center justify-center bg-black/60 p-4'
+      : 'flex h-dvh items-center justify-center bg-gray-100 p-4 dark:bg-gray-900'}>
       <form
         onSubmit={handleSubmit}
         className="w-full max-w-sm space-y-4 rounded-2xl border border-gray-200 bg-white p-6 shadow-xl dark:border-gray-700 dark:bg-gray-800"
@@ -86,6 +129,7 @@ function LoginForm() {
         <div className="space-y-1 text-center">
           <h1 className="text-lg font-bold text-gray-900 dark:text-gray-100">Tablet-Kasse anmelden</h1>
           <p className="text-sm text-gray-500 dark:text-gray-400">Melden Sie sich bei der KassenCloud an.</p>
+          {overlay && <p className="text-xs text-gray-500 dark:text-gray-400">Die Kasse läuft weiter. Bis zur Anmeldung werden keine Buchungen in die Cloud übertragen; sie bleiben auf diesem Gerät gespeichert.</p>}
           <p className="text-xs font-semibold text-gray-500 dark:text-gray-400">Das Cloud-Passwort kennt nur der Administrator. Bitte den Administrator rufen.</p>
         </div>
 
@@ -131,6 +175,12 @@ function LoginForm() {
           {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <LogIn className="h-4 w-4" />}
           Anmelden
         </button>
+        {overlay && onClose && (
+          <button type="button" onClick={onClose}
+            className="w-full rounded-xl border border-gray-300 py-2.5 text-sm font-semibold text-gray-700 dark:border-gray-600 dark:text-gray-200">
+            Später
+          </button>
+        )}
       </form>
     </div>
   );
