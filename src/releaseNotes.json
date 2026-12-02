@@ -1,11 +1,11 @@
 {
-  "version": "3.48",
-  "title": "WOODMO Update 3.48: Neue Berichte im Graphit-Design",
+  "version": "3.48.1",
+  "title": "WOODMO Update 3.48.1: Journal übersichtlicher",
   "notes": [
-    "Tagesabschluss, Journale und Stornobeleg haben ein neues, ruhiges Graphit-Design (WOODMO-Logo oben).",
-    "Vorschau, PDF und Druck sehen gleich aus; alle Zahlen und Belegnummern bleiben unverändert.",
-    "Pfandsaldo und Nettoumsatz werden auch bei Alt-Bons einheitlich berechnet.",
-    "Lange PDFs mit vielen Seiten werden nicht mehr leer erzeugt.",
-    "Der Stornobeleg nennt den Originalbon und den stornierten Betrag deutlich."
+    "Sortierung in aufgeklappten Gruppen folgt jetzt Ihrer Auswahl (Name, Betrag, Menge, Zeit).",
+    "Wochen- und Monatsjournal: Anfangsbestand ist der Bestand der ersten Kasse im Zeitraum, nicht die Summe aller Tage.",
+    "Einzelner Tag: nur noch ein Datumsfeld (neben dem Filter). Der überflüssige OK-Knopf ist weg, Änderungen gelten sofort.",
+    "Wochenjournal „Diese Woche“ zeigt „bisher“, weil die Woche noch läuft.",
+    "Tagesabschlüsse: Spalte heißt „Kassenbestand bei Abschluss“."
   ]
 }
