@@ -550,9 +550,9 @@ async function generatePDF(
     : `<div class="sum"><span>Anfangsbestand</span><span>${formatCurrency(session.openingBalance)}</span></div>`;
   const pfandBalance = Math.round((pfandIncome - pfandPayout) * 100) / 100;
   const pfandResult = pfandBalance > 0
-    ? `<div class="sum bold pfand-profit"><span>Pfandgewinn</span><span>+ ${formatCurrency(pfandBalance)}</span></div>`
+    ? `<div class="sum bold pfand-profit"><span>Pfandsaldo</span><span>+ ${formatCurrency(pfandBalance)}</span></div>`
     : pfandBalance < 0
-      ? `<div class="sum bold pfand-loss"><span>Pfandverlust</span><span>- ${formatCurrency(Math.abs(pfandBalance))}</span></div>`
+      ? `<div class="sum bold pfand-loss"><span>Pfandsaldo</span><span>- ${formatCurrency(Math.abs(pfandBalance))}</span></div>`
       : '<div class="sum bold"><span>Pfandsaldo</span><span>0,00 €</span></div>';
   const isFinal = session.closed;
   const finalTime = verifiedCloseTimestamp(session);
@@ -589,7 +589,7 @@ async function generatePDF(
   const overallDuration = isFinal && session.closedAt ? formatDuration(session.closedAt - session.openedAt) : 'wird beim endgültigen Abschluss berechnet';
   const reportPeriodLabel = isFinal ? `Endgültiger Tagesabschluss ${formatCashSessionTimestamp(documentTime)}` : 'Entwurf – noch kein Tagesabschluss';
   const yearlyPfandSaldo = yearlyPfandOverview?.pfandSaldo ?? 0;
-  const yearlyPfandLabel = yearlyPfandSaldo > 0 ? 'Pfandgewinn' : yearlyPfandSaldo < 0 ? 'Pfandverlust' : 'Pfandsaldo';
+  const yearlyPfandLabel = 'Pfandsaldo';
   const yearlyPfandValue = yearlyPfandSaldo > 0
     ? `+ ${formatCurrency(yearlyPfandSaldo)}`
     : yearlyPfandSaldo < 0 ? `- ${formatCurrency(Math.abs(yearlyPfandSaldo))}` : formatCurrency(0);

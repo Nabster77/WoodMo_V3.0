@@ -3,7 +3,7 @@ import { DateNav, shiftIsoDay, useDaySwipe } from '@/components/DateNav';
 import { SpiritBadge } from '@/components/POS/ProductTile';
 import { locationStyle } from '@/lib/locationColors';
 import { exportJournalExcel } from '@/lib/journalExcel';
-import { compareJournalRows, compareJournalTransactions, type JournalSort } from '@/lib/journalOrdering';
+import { compareJournalRows, compareJournalTransactions, sortGroupItems, type JournalSort } from '@/lib/journalOrdering';
 import { openingBalanceOfDays } from '@/lib/dayOverview';
 import { loadDailyCloseArchive, sessionCloseArchiveKey } from '@/lib/dailyCloseArchive';
 import type { Category, CashSession, Product, StaffUser, Transaction } from '@/types';
@@ -234,7 +234,7 @@ export function JournalScreen({ transactions: storedTransactions, stornos, categ
     [cashSessions, start, end, locationFilter],
   );
 
-  // Je Standort und Tag nur der Morgenbestand der ersten Kasse (keine Doppelzählung).
+  // Je Standort nur der Anfangsbestand der ersten Kasse des Zeitraums (Wochen/Monat: kein Aufsummieren der Tage).
   const totalOpeningBalance = openingBalanceOfDays(relevantSessions);
   const sessionLocationLabel = locationFilter === 'all' ? 'Alle Standorte' : locationFilter;
   // 24.11.: kompakte Überschrift statt „Umsatz im Zeitraum“, folgt sofort den Filtern.
@@ -639,14 +639,14 @@ function CategoryGroupView({ transactions, categories, sort }: { transactions: T
   return (
     <div className="space-y-3">
       {groups.map((g) => (
-        <CategoryGroupCard key={g.cat?.id ?? g.label} cat={g.cat} label={g.label} total={g.total} count={g.count} pfand={g.pfand} items={g.items} />
+        <CategoryGroupCard sort={sort} key={g.cat?.id ?? g.label} cat={g.cat} label={g.label} total={g.total} count={g.count} pfand={g.pfand} items={g.items} />
       ))}
     </div>
   );
 }
 
-function CategoryGroupCard({ cat, label, total, count, pfand, items }: {
-  cat: Category | null; label: string; total: number; count: number; pfand: number;
+function CategoryGroupCard({ cat, label, total, count, pfand, items, sort }: {
+  sort: JournalSort; cat: Category | null; label: string; total: number; count: number; pfand: number;
   items: { name: string; price: number; quantity: number; taxRate: number; timestamp: number; pfand: number }[];
 }) {
   const [expanded, setExpanded] = useState(false);
@@ -681,7 +681,7 @@ function CategoryGroupCard({ cat, label, total, count, pfand, items }: {
               </tr>
             </thead>
             <tbody>
-              {items.sort((a, b) => b.timestamp - a.timestamp).map((item, i) => (
+              {sortGroupItems(items, sort).map((item, i) => (
                 <tr key={i} className="text-gray-600 dark:text-gray-400">
                   <td className="py-1">{item.name}</td>
                   <td className="py-1 text-right">{formatCurrency(item.price)}</td>
@@ -723,14 +723,14 @@ function ArticleGroupView({ transactions, sort, products = NO_PRODUCTS }: { tran
   return (
     <div className="space-y-2">
       {groups.map((g, i) => (
-        <ArticleGroupCard key={i} spirit={g.spirit} name={g.name} total={g.total} count={g.count} price={g.price} taxRate={g.taxRate} pfand={g.pfand} instances={g.instances} />
+        <ArticleGroupCard sort={sort} key={i} spirit={g.spirit} name={g.name} total={g.total} count={g.count} price={g.price} taxRate={g.taxRate} pfand={g.pfand} instances={g.instances} />
       ))}
     </div>
   );
 }
 
-function ArticleGroupCard({ spirit, name, total, count, price, taxRate, pfand, instances }: {
-  spirit?: Product['spiritType']; name: string; total: number; count: number; price: number; taxRate: number; pfand: number;
+function ArticleGroupCard({ spirit, name, total, count, price, taxRate, pfand, instances, sort }: {
+  sort: JournalSort; spirit?: Product['spiritType']; name: string; total: number; count: number; price: number; taxRate: number; pfand: number;
   instances: { quantity: number; timestamp: number }[];
 }) {
   const [expanded, setExpanded] = useState(false);
@@ -772,7 +772,7 @@ function ArticleGroupCard({ spirit, name, total, count, price, taxRate, pfand, i
               </tr>
             </thead>
             <tbody>
-              {instances.sort((a, b) => b.timestamp - a.timestamp).map((inst, i) => (
+              {sortGroupItems(instances, sort).map((inst, i) => (
                 <tr key={i} className="text-gray-600 dark:text-gray-400">
                   <td className="py-1">{formatDate(inst.timestamp)}</td>
                   <td className="py-1">{formatTime(inst.timestamp)}</td>

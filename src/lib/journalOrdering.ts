@@ -26,3 +26,24 @@ export function compareJournalRows(
   return b.total - a.total || nameA.localeCompare(nameB, 'de-DE');
 }
 
+
+/** Sortiert Positionen innerhalb einer aufgeklappten Gruppe nach dem gewählten Kriterium (arbeitet auf einer Kopie). */
+export function sortGroupItems<T extends { name?: string; price?: number; quantity: number; timestamp: number }>(
+  list: readonly T[],
+  sort: JournalSort,
+): T[] {
+  const amount = (x: T) => (x.price ?? 0) * x.quantity;
+  const name = (x: T) => x.name ?? '';
+  return [...list].sort((a, b) => {
+    switch (sort) {
+      case 'nameAsc': return name(a).localeCompare(name(b), 'de-DE') || b.timestamp - a.timestamp;
+      case 'nameDesc': return name(b).localeCompare(name(a), 'de-DE') || b.timestamp - a.timestamp;
+      case 'amountHigh': return amount(b) - amount(a) || b.timestamp - a.timestamp;
+      case 'amountLow': return amount(a) - amount(b) || b.timestamp - a.timestamp;
+      case 'quantityHigh': return b.quantity - a.quantity || b.timestamp - a.timestamp;
+      case 'quantityLow': return a.quantity - b.quantity || b.timestamp - a.timestamp;
+      case 'oldest': return a.timestamp - b.timestamp;
+      default: return b.timestamp - a.timestamp;
+    }
+  });
+}

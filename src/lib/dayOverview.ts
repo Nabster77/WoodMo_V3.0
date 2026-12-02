@@ -80,7 +80,8 @@ export function openingBalanceOfDays(sessions: readonly CashSession[]): number {
   const first = new Map<string, CashSession>();
   for (const session of sessions) {
     if (session.discarded) continue;
-    const key = `${session.location}|${session.date}`;
+    // Anfangsbestand eines Zeitraums = Eröffnung der ersten Kasse je Standort (nicht Summe aller Tage).
+    const key = session.location;
     const current = first.get(key);
     if (!current || session.openedAt < current.openedAt) first.set(key, session);
   }
