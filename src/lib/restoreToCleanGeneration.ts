@@ -26,6 +26,73 @@ function exactSame<T extends { id: string }>(actual: T[], source: T[]): boolean 
     actual.every(row => byId.get(row.id) === JSON.stringify(canonical(row)));
 }
 
+/** Teilgröße je Anfrage (Zeichen JSON). Klein genug für < 8 s je Anfrage. */
+const RESTORE_CHUNK_CHARS = 900_000;
+type StagedRestore = { supported: false } | { supported: true; result: unknown };
+
+function chunkByChars<T>(rows: readonly T[]): T[][] {
+  const parts: T[][] = [];
+  let current: T[] = [];
+  let size = 0;
+  for (const row of rows) {
+    const length = JSON.stringify(row).length + 1;
+    if (current.length && size + length > RESTORE_CHUNK_CHARS) { parts.push(current); current = []; size = 0; }
+    current.push(row); size += length;
+  }
+  if (current.length) parts.push(current);
+  return parts;
+}
+
+async function stagedCleanRestore(
+  prepared: { transactions: unknown[]; cashSessions: unknown[]; stornos: unknown[] },
+  generation: number, exportedAt: string,
+): Promise<StagedRestore> {
+  if (!supabase) throw new Error('Rücksicherung benötigt eine Cloud-Verbindung.');
+  const begin = await supabase.rpc('restore_pos_stage_begin', {
+    p_expected_generation: generation, p_backup_exported_at: exportedAt,
+  });
+  if (begin.error) {
+    // PGRST202 = Funktion auf diesem Server (noch) nicht vorhanden.
+    if (begin.error.code === 'PGRST202') return { supported: false };
+    throw new Error('Rücksicherung nicht gestartet: ' + begin.error.message + '. Es wurde nichts übernommen.');
+  }
+  const job = String(begin.data ?? '');
+  for (const kind of ['cashSessions', 'transactions', 'stornos'] as const) {
+    const parts = chunkByChars(prepared[kind]);
+    for (let seq = 0; seq < parts.length; seq++) {
+      const { data, error } = await supabase.rpc('restore_pos_stage_chunk', {
+        p_job: job, p_kind: kind, p_seq: seq, p_items: parts[seq],
+      });
+      if (error || Number(data) !== parts[seq].length) {
+        throw new Error('Rücksicherung beim Hochladen unterbrochen: ' + (error?.message ?? 'Anzahl stimmt nicht') +
+          '. Es wurde nichts übernommen. Bitte Import erneut starten.');
+      }
+    }
+  }
+  const { data, error } = await supabase.functions.invoke('woodmo-v3-restore', {
+    body: { job, counts: {
+      cashSessions: prepared.cashSessions.length,
+      transactions: prepared.transactions.length,
+      stornos: prepared.stornos.length,
+    } },
+  });
+  if (error) {
+    let message = error.message;
+    const response = (error as { context?: unknown }).context;
+    if (response instanceof Response) {
+      try {
+        const body: unknown = await response.json();
+        if (body && typeof body === 'object' && typeof (body as { error?: unknown }).error === 'string') {
+          message = (body as { error: string }).error;
+        }
+      } catch { /* Übertragungsfehler behalten. */ }
+    }
+    throw new Error('Rücksicherung nicht eindeutig bestätigt: ' + message +
+      '. Vor einem erneuten Import den Cloud-Buchungsstand kontrollieren.');
+  }
+  return { supported: true, result: data };
+}
+
 /** Returns null only if the active generation already has finance records or
  * backup has none. Existing finance records are NEVER silently replaced.
  * The protected RPC is one atomic database transaction; failed attempts
@@ -75,13 +142,23 @@ export async function restoreToCleanGeneration(backup: CompleteBackup): Promise<
   restoreStepRunning(2);
   // Server verifies empty generation and expected reset marker once again
   // under exclusive transaction locks, then commits all three ledgers at once.
-  const { data, error } = await supabase.rpc('restore_pos_clean_backup_v3',{
-    p_financial: prepared,
-    p_expected_generation: generation,
-    p_backup_exported_at: backup.exportedAt,
-  });
-  if (error) throw new Error('Rücksicherung nicht eindeutig bestätigt: ' + error.message +
-    '. Vor einem erneuten Import den Cloud-Buchungsstand kontrollieren.');
+  // 03.12.2026: große Backups in Teilen hochladen und vom Serverdienst in EINEM
+  // Schritt übernehmen lassen (App-Anfragen dürfen in der Cloud max. 8 s laufen).
+  // Server ohne diese Funktionen (ältere Cloud): bisheriger Einzelaufruf.
+  let data: unknown;
+  const staged = await stagedCleanRestore(prepared, generation, backup.exportedAt);
+  if (staged.supported) {
+    data = staged.result;
+  } else {
+    const single = await supabase.rpc('restore_pos_clean_backup_v3',{
+      p_financial: prepared,
+      p_expected_generation: generation,
+      p_backup_exported_at: backup.exportedAt,
+    });
+    if (single.error) throw new Error('Rücksicherung nicht eindeutig bestätigt: ' + single.error.message +
+      '. Vor einem erneuten Import den Cloud-Buchungsstand kontrollieren.');
+    data = single.data;
+  }
   const result = data as { generation?: number; transactions?: number; cash_sessions?: number; stornos?: number } | null;
   if (!result || Number(result.generation) !== generation ||
       Number(result.transactions) !== prepared.transactions.length ||
