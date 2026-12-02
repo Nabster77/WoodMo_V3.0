@@ -34,22 +34,28 @@ export function buildStornoDocumentHTML(storno: StornoRecord, simulation = false
   return `<!doctype html><html lang="de"><head><meta charset="utf-8"/>
   <title>${escapeHtml(stornoDocumentName(storno, simulation))}</title>
   <style>
-  * { box-sizing:border-box; } html,body { padding:0; margin:0; background:white; font-family:Arial,Helvetica,sans-serif; color:#172b3e; }
-  body { width:900px; padding:35px 42px; font-size:15px; line-height:1.45; }
-  h1 { font-size:26px; margin:6px 0 2px; color:#0e5a6c } h2 { font-size:18px; margin:25px 0 9px; }
-  .brand { font-weight:800; font-size:19px; letter-spacing:.09em; } .sub { color:#526475; margin-bottom:24px; }
-  .flag { padding:12px; border:2px solid ${simulation ? '#a16207' : '#0f766e'}; border-radius:9px; background:${simulation ? '#fffbeb' : '#f0fdfa'}; font-weight:700; }
+  * { box-sizing:border-box; } html,body { padding:0; margin:0; background:white; font-family:'Helvetica Neue',Helvetica,Arial,sans-serif; color:#1f2937; }
+  body { width:900px; padding:35px 42px; font-size:14px; line-height:1.45; }
+  .brand { font-weight:800; font-size:20px; letter-spacing:.22em; color:#111827; border-bottom:3px solid #111827; padding-bottom:8px; margin-bottom:14px; }
+  .kicker { font-size:11px; font-weight:700; letter-spacing:.14em; text-transform:uppercase; color:#6b7280; }
+  h1 { font-size:26px; font-weight:800; margin:4px 0 2px; color:#111827 } h2 { font-size:12px; letter-spacing:.12em; text-transform:uppercase; margin:24px 0 9px; color:#111827; border-bottom:1.5px solid #111827; padding-bottom:4px; }
+  .sub { color:#4b5563; margin-bottom:16px; }
+  .flag { padding:11px 14px; border:2px solid #111827; border-radius:6px; background:${simulation ? '#fff' : '#111827'}; color:${simulation ? '#111827' : '#fff'}; font-weight:700; letter-spacing:.04em; }
+  .ref { margin-top:12px; padding:11px 14px; border:1px solid #d1d5db; border-radius:6px; background:#f3f4f6; }
+  .ref b { color:#111827; }
   dl { display:grid; grid-template-columns:190px 1fr; column-gap:10px; row-gap:7px; }
-  dt { color:#526475 } dd { margin:0; overflow-wrap:anywhere; }
-  table { border-collapse:collapse; width:100%; } th,td { padding:9px 7px; border-bottom:1px solid #d5e0e4; text-align:left; }
-  thead th { background:#f0fdfa } .num { text-align:right } .summary { max-width:380px; margin-left:auto; }
-  .negative { font-weight:800; color:#aa2334 } .foot { margin-top:24px; padding-top:16px; border-top:2px solid #d5e0e4; color:#526475; font-size:12px; }
+  dt { color:#6b7280 } dd { margin:0; overflow-wrap:anywhere; }
+  table { border-collapse:collapse; width:100%; } th,td { padding:8px 7px; border-bottom:1px solid #d1d5db; text-align:left; }
+  thead th { background:#f3f4f6; border-bottom:1.5px solid #111827; font-size:12px; } .num { text-align:right } .summary { max-width:380px; margin-left:auto; }
+  .negative { font-weight:800; color:#111827 } .foot { margin-top:24px; padding-top:14px; border-top:1px solid #d1d5db; color:#6b7280; font-size:12px; }
   .report-table-section { break-inside:avoid-page; } .flag,.foot { break-inside:avoid; }
   </style></head><body>
-  <div class="brand">WOODMO · Kassen-App 3.0</div>
-  <h1>Stornobeleg${simulation ? ' – TESTMODUS' : ''}</h1>
-  <p class="sub">${escapeHtml(storno.location)} · Gegenbuchung mit Originalbeleg-Verknüpfung</p>
+  <div class="brand">WOODMO</div>
+  <div class="kicker">Stornobeleg${simulation ? ' · Testmodus' : ''} · ${escapeHtml(storno.location)}</div>
+  <h1>Storno zu Bon ${escapeHtml(storno.originalTransactionId)}</h1>
+  <p class="sub">Gegenbuchung mit Originalbeleg-Verknüpfung · Stornobetrag ${eur(-original.total)} (${storno.paymentMethod === 'cash' ? 'Bar' : 'Karte'})</p>
   <div class="flag">${simulation ? 'SIMULATION – Nicht gebucht, keine Cloud-Wirkung' : 'STORNIERT – Originalbon bleibt unverändert erhalten'}</div>
+  <div class="ref">Storniert wurde <b>Bon ${escapeHtml(original.id)}</b> vom ${escapeHtml(dateTime(original.timestamp))} über <b>${eur(original.total)}</b>. Grund: ${escapeHtml(storno.reason)}</div>
   <h2>Nachweis</h2>
   <dl>
     <dt>Storno-ID</dt><dd>${escapeHtml(storno.id)}</dd>

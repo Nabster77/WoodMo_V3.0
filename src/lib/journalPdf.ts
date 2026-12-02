@@ -6,6 +6,7 @@ import type { StornoJournalTransaction } from '@/lib/stornoReportProjection';
 import { formatCurrency, formatDate, formatTime } from '@/lib/format';
 import { isTaxFreeItem, getTaxByRate, transactionNet, transactionPfandTax } from '@/lib/tax';
 import { escapeHtml } from '@/lib/escapeHtml';
+import { GRAPHIT_CSS } from '@/lib/reportTheme';
 import { formatCashSessionTimestamp } from '@/lib/cashSessionTimes';
 
 export interface JournalReportData {
@@ -148,12 +149,34 @@ const LOCATION_META: Record<Location, { sub: string; color: string; bar: string 
   Bregenz: { sub: 'Bregenz', color: '#1e3a8a', bar: '#2563eb' },
 };
 
+/**
+ * Bons vor der Pfand-MwSt-Umstellung haben kein pfandNet: ihr Pfand wurde ohne
+ * Steuer gebucht und fehlte deshalb in „Netto (inkl. Pfand)“ – im
+ * Jahresjournal 2026 waren es 1.581,00 €, Netto + MwSt ≠ Gesamt kassiert.
+ * Nur für Journale: Bons, MwSt und abgeschlossene Tagesabschlüsse bleiben
+ * unverändert (MwSt-Korrektur alter Bons = Korrekturblatt).
+ */
+export function legacyPfandNet(t: Transaction): number {
+  if (t.pfandNet !== undefined && t.pfandNet !== null) return 0;
+  const reversing = (t as Partial<StornoJournalTransaction>).isStornoProjection === true;
+  let flow = 0;
+  for (const item of t.items) {
+    if (item.isPfandRetoure) {
+      const amount = Math.abs(item.pfand || item.price * item.quantity);
+      flow += reversing ? amount : -amount;
+    } else {
+      flow += item.pfand;
+    }
+  }
+  return flow;
+}
+
 export function computeJournalStats(txs: Transaction[]): LocationStats {
   let total = 0, totalNet = 0, pfandTax = 0, pfandCollected = 0, pfandReturned = 0, count = 0, stornoCount = 0;
   const taxByRate: Record<number, number> = {};
   for (const t of txs) {
     total += t.subtotal;
-    totalNet += transactionNet(t);
+    totalNet += transactionNet(t) + legacyPfandNet(t);
     pfandTax += transactionPfandTax(t);
     const reversing = (t as Partial<StornoJournalTransaction>).isStornoProjection === true;
     if (reversing) stornoCount++;
@@ -390,8 +413,8 @@ function pfandSaldoDisplay(saldo: number): string {
 }
 
 function pfandSaldoLabel(saldo: number): string {
-  if (saldo > 0) return 'Pfandgewinn';
-  if (saldo < 0) return 'Pfandverlust';
+  // Pfand ist eine Verbindlichkeit gegenüber den Gästen, kein Gewinn/Verlust.
+  void saldo;
   return 'Pfandsaldo';
 }
 
@@ -770,7 +793,17 @@ export function buildJournalHTML(data: JournalReportData): string {
       .article-table td:first-child { font-size: 10.5pt; }
       .loc-pagebreak { break-after: page; page-break-after: always; height: 0; }
     }
+  ${GRAPHIT_CSS}
+  .header { text-align:left; border-bottom:0; padding-bottom:0; margin-bottom:14px; }
+  .header h1 { font-size:26px; font-weight:800; color:#111827; margin-bottom:3px; }
+  .header .report-period { font-size:13px; font-weight:600; color:#1f2937; margin-bottom:3px; }
+  .header .report-details { justify-content:flex-start; font-size:11.5px; font-weight:500; color:#1f2937; gap:10px; }
+  .header .report-location, .header .report-time { color:#1f2937; }
+  .header .report-time::before { margin-right:10px; }
+  .header .cash-session-period { justify-content:flex-start; }
+  .gh-wordmark { font-weight:800; font-size:20px; letter-spacing:.22em; color:#111827; border-bottom:3px solid #111827; padding-bottom:8px; margin-bottom:12px; }
   </style></head><body>
+  <div class="gh-wordmark">WOODMO</div>
   <div class="print-running-header"><strong>${escapeHtml(documentTitle)}</strong><span>${escapeHtml(headerLabel)} · ${escapeHtml(location)}</span></div>
   <div class="print-running-footer"><span>${escapeHtml(documentTitle)} automatisch generiert · ${generatedAt}</span><span class="page-count"></span></div>
   <div class="header" style="--report-accent:${reportAccent}"${documentTitle === 'Tagesabschluss' ? ` data-pdf-page-header="${escapeHtml(`${documentTitle} · ${headerLabel}`)}" data-pdf-page-location="${escapeHtml(location)}"` : ''}>${isBoth ? `<div style="height:6px;border-radius:3px;background:${reportAccentAll};margin:0 0 8px"></div>` : ''}
@@ -779,7 +812,7 @@ export function buildJournalHTML(data: JournalReportData): string {
     <div class="report-period">${escapeHtml(headerLabel)}</div>
     <div class="report-details">
       ${location ? `<span class="report-location">${escapeHtml(location)}</span>` : ''}
-      <span class="report-time">${generatedTime} Uhr</span>
+      <span class="report-time">Erstellt um ${generatedTime} Uhr</span>
     </div>
     <div class="report-employee">Mitarbeiter: ${escapeHtml(exportedByName ?? 'Nicht angemeldet')}${receiptNumber ? ` · Belegnummer: ${escapeHtml(receiptNumber)}` : ''}</div>
     ${cashSessionPeriod ? `<div class="cash-session-period"><span>Kasseneröffnung: ${escapeHtml(formatCashSessionTimestamp(cashSessionPeriod.openedAt))}</span><span>Endgültiger Tagesabschluss: ${escapeHtml(formatCashSessionTimestamp(cashSessionPeriod.closedAt))}</span></div>` : ''}

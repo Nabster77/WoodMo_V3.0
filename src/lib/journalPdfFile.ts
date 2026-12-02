@@ -17,6 +17,10 @@ const RENDER_WIDTH_PX = 900;
 const PDF_MARGIN_X_MM = 14;
 const PDF_CONTENT_TOP_MM = 14;
 const PDF_CONTENT_BOTTOM_MM = 20;
+const PDF_RENDER_SCALE = 2;
+// ~6000 CSS px x scale 2 = 12000 canvas px: safely below the 16384 px
+// canvas limit of Android Chrome and the area limits of iPad Safari.
+const MAX_BAND_HEIGHT_PX = 6000;
 
 export type JournalKind = 'daily' | 'weekly' | 'monthly' | 'yearly' | 'custom';
 
@@ -540,15 +544,23 @@ export async function renderPdfHtml(html: string): Promise<Blob> {
     let pages: PageSlice[] = [];
     let pageLabels: { start: number; text: string; color: string }[] = [];
 
-    const canvas = await html2canvas(body, {
-      scale: 2,
+    const windowHeight = Math.max(body.scrollHeight, 1200);
+    const baseOptions = {
+      scale: PDF_RENDER_SCALE,
       width: RENDER_WIDTH_PX,
       windowWidth: RENDER_WIDTH_PX,
-      windowHeight: Math.max(body.scrollHeight, 1200),
+      windowHeight,
+      scrollX: 0,
+      scrollY: 0,
       backgroundColor: '#ffffff',
       useCORS: true,
-      // Measure the very DOM that is rasterized. html2canvas may reflow a
-      // cloned table; measuring the original can cut through a title instead.
+    };
+
+    // Pass 1: measure page breaks on the clone that html2canvas lays out
+    // (it may reflow tables). Only a 1px strip is rasterized here.
+    await html2canvas(body, {
+      ...baseOptions,
+      height: 1,
       onclone: (renderDoc) => {
         pages = getSafePages(renderDoc, maxPageHeightPx);
         const bounds = renderDoc.body.getBoundingClientRect();
@@ -558,30 +570,69 @@ export async function renderPdfHtml(html: string): Promise<Blob> {
           .filter(label => label.text.trim()).sort((a, b) => a.start - b.start);
       },
     });
-    const canvasScale = canvas.width / RENDER_WIDTH_PX;
 
-    pages.forEach(({ from, until, header }, index) => {
+    // Pass 2: rasterize in bands. One canvas for a long report (e.g. 30 daily
+    // closes) exceeds the browser's maximum canvas size; the browser then
+    // silently returns an EMPTY canvas, which produced blank PDF pages.
+    const bands: { start: number; end: number; canvas?: HTMLCanvasElement }[] = [];
+    for (const page of pages) {
+      const last = bands[bands.length - 1];
+      if (last && page.until - last.start <= MAX_BAND_HEIGHT_PX) last.end = page.until;
+      else bands.push({ start: page.from, end: page.until });
+    }
+    const renderRegion = (start: number, end: number) => html2canvas(body, {
+      ...baseOptions,
+      y: start,
+      height: Math.max(1, Math.ceil(end - start)),
+    });
+    const headerCache = new Map<number, HTMLCanvasElement>();
+
+    for (const [index, { from, until, header }] of pages.entries()) {
       if (index > 0) pdf.addPage();
+      const band = bands.find(candidate => from >= candidate.start && until <= candidate.end);
+      if (!band) throw new Error('Seitenbereich für das PDF nicht gefunden.');
+      if (!band.canvas) {
+        // Free the previous band before rendering the next one (tablet memory).
+        for (const other of bands) if (other !== band) other.canvas = undefined;
+        band.canvas = await renderRegion(band.start, band.end);
+      }
+      const source = band.canvas;
+      const canvasScale = source.width / RENDER_WIDTH_PX;
+      let headerCanvas: HTMLCanvasElement | undefined;
+      if (header && header.start >= band.start && header.end <= band.end) {
+        // Repeated table header lies inside the current band: copy it from there.
+        headerCanvas = document.createElement('canvas');
+        headerCanvas.width = source.width;
+        headerCanvas.height = Math.max(1, Math.round((header.end - header.start) * canvasScale));
+        headerCanvas.getContext('2d')?.drawImage(source, 0, Math.round((header.start - band.start) * canvasScale),
+          source.width, headerCanvas.height, 0, 0, source.width, headerCanvas.height);
+      } else if (header) {
+        headerCanvas = headerCache.get(header.start);
+        if (!headerCanvas) {
+          headerCanvas = await renderRegion(header.start, header.end);
+          headerCache.set(header.start, headerCanvas);
+        }
+      }
       const slice = document.createElement('canvas');
-      slice.width = canvas.width;
-      const headerHeight = header ? Math.round((header.end - header.start) * canvasScale) : 0;
+      slice.width = source.width;
+      const headerHeight = headerCanvas ? headerCanvas.height : 0;
       const contentHeight = Math.max(1, Math.round((until - from) * canvasScale));
       slice.height = contentHeight + headerHeight;
       const context = slice.getContext('2d');
-      if (header) context?.drawImage(canvas, 0, Math.round(header.start * canvasScale), canvas.width, headerHeight, 0, 0, canvas.width, headerHeight);
+      if (headerCanvas) context?.drawImage(headerCanvas, 0, 0);
       context?.drawImage(
-        canvas,
+        source,
         0,
-        Math.round(from * canvasScale),
-        canvas.width,
+        Math.round((from - band.start) * canvasScale),
+        source.width,
         contentHeight,
         0,
         headerHeight,
-        canvas.width,
+        source.width,
         contentHeight,
       );
 
-      const sliceHeightMm = (slice.height / canvas.width) * contentWidth;
+      const sliceHeightMm = (slice.height / slice.width) * contentWidth;
       pdf.addImage(slice.toDataURL('image/png'), 'PNG', PDF_MARGIN_X_MM, PDF_CONTENT_TOP_MM, contentWidth, sliceHeightMm, undefined, 'FAST');
       const label = pageLabels.filter(candidate => candidate.start <= from).pop();
       if (index > 0 && label && from > label.start) {
@@ -599,7 +650,7 @@ export async function renderPdfHtml(html: string): Promise<Blob> {
       pdf.setFontSize(9);
       pdf.setTextColor(71, 85, 105);
       pdf.text(`Seite ${index + 1} von ${pages.length}`, pageWidth - PDF_MARGIN_X_MM, pageHeight - 8, { align: 'right' });
-    });
+    }
 
     return pdf.output('blob');
   } finally {
