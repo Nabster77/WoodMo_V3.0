@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { X, Edit3, Check } from 'lucide-react';
 import { formatCurrency } from '@/lib/format';
 import type { CashSession } from '@/types';
+import { reasonProblem } from '@/lib/reasonQuality';
 
 interface Props {
   session: CashSession;
@@ -15,7 +16,7 @@ export function CashCorrectionDialog({ session, currentCashBalance, onSave, onCl
   const [reason, setReason] = useState('');
 
   const amount = Number(newAmount.trim().replace(',', '.'));
-  const validCorrection = newAmount.trim().length > 0 && Number.isFinite(amount) && amount > 0 && currentCashBalance > 0 && Boolean(reason.trim());
+  const validCorrection = newAmount.trim().length > 0 && Number.isFinite(amount) && amount > 0 && currentCashBalance > 0 && reasonProblem(reason) === null;
 
   const submitted = useRef(false);
 
@@ -58,6 +59,8 @@ export function CashCorrectionDialog({ session, currentCashBalance, onSave, onCl
             <textarea value={reason} onChange={(e) => setReason(e.target.value)} placeholder="z.B. Zählfehler bei Eröffnung" rows={2}
               className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/30 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100" />
           </div>
+          {reason.trim() && reasonProblem(reason) && <p role="alert" className="text-sm font-semibold text-red-600 dark:text-red-400">{reasonProblem(reason)}</p>}
+          <p className="text-xs text-gray-500 dark:text-gray-400">Geld, das aus der Kasse genommen wird, bitte als „Entnahme“ bzw. „Ausgabe“ buchen – nicht über eine Korrektur des Anfangsbestands.</p>
           <button type="submit" disabled={!validCorrection}
             className="w-full rounded-xl bg-orange-600 py-3 text-base font-semibold text-white shadow-md transition hover:bg-orange-700 active:scale-95 disabled:opacity-50">
             <Check className="mr-1.5 inline h-4 w-4" /> Korrektur speichern
