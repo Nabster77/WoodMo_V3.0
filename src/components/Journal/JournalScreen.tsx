@@ -3,7 +3,7 @@ import { DateNav, shiftIsoDay, useDaySwipe } from '@/components/DateNav';
 import { SpiritBadge } from '@/components/POS/ProductTile';
 import { locationStyle } from '@/lib/locationColors';
 import { exportJournalExcel } from '@/lib/journalExcel';
-import { compareJournalRows, compareJournalTransactions, sortGroupItems, type JournalSort } from '@/lib/journalOrdering';
+import { compareJournalRows, compareJournalTransactions, type JournalSort } from '@/lib/journalOrdering';
 import { openingBalanceOfDays } from '@/lib/dayOverview';
 import { loadDailyCloseArchive, sessionCloseArchiveKey } from '@/lib/dailyCloseArchive';
 import type { Category, CashSession, Product, StaffUser, Transaction } from '@/types';
@@ -157,7 +157,7 @@ export function JournalScreen({ transactions: storedTransactions, stornos, categ
         const ws = startOfWeek(now);
         const we = endOfDay(now);
         const kw = getWeekNumber(now);
-        return { start: ws, end: we, headerLabel: `Wochenjournal - KW ${kw} (${formatDate(ws)} - ${formatDate(we)}, bisher)` };
+        return { start: ws, end: we, headerLabel: `Wochenjournal - KW ${kw} (${formatDate(ws)} - ${formatDate(we)})` };
       }
       case 'lastweek': {
         // Vorwoche Mo–So, wird als Wochenjournal (Ordner „Wochenjournal“) abgelegt.
@@ -234,7 +234,7 @@ export function JournalScreen({ transactions: storedTransactions, stornos, categ
     [cashSessions, start, end, locationFilter],
   );
 
-  // Je Standort nur der Anfangsbestand der ersten Kasse des Zeitraums (Wochen/Monat: kein Aufsummieren der Tage).
+  // Je Standort und Tag nur der Morgenbestand der ersten Kasse (keine Doppelzählung).
   const totalOpeningBalance = openingBalanceOfDays(relevantSessions);
   const sessionLocationLabel = locationFilter === 'all' ? 'Alle Standorte' : locationFilter;
   // 24.11.: kompakte Überschrift statt „Umsatz im Zeitraum“, folgt sofort den Filtern.
@@ -395,13 +395,14 @@ export function JournalScreen({ transactions: storedTransactions, stornos, categ
               <option value="all">Alle Belege</option><option value="numbered">Belegnummer vergeben</option><option value="pending">Belegnummer ausstehend</option>
             </select>
           </label>}
-          {/* Einzelner Tag: Datum wählt die Leiste ‹ Datum › neben dem Filter (kein zweites Feld mehr). */}
-          {draft.period === 'custom' &&
-            <GermanDateField label="Von" value={draft.customFrom} onChange={customFrom => edit({ customFrom })} />}
+          {(draft.period === 'day' || draft.period === 'custom') &&
+            <GermanDateField label={draft.period === 'day' ? 'Datum' : 'Von'} value={draft.customFrom} onChange={customFrom => edit({ customFrom })} />}
           {draft.period === 'custom' && <GermanDateField label="Bis" value={draft.customTo} onChange={customTo => edit({ customTo })} />}
         </div>
         {dateError && <p role="alert" className="text-sm font-semibold text-red-700 dark:text-red-300">{dateError}</p>}
-        {/* Änderungen gelten sofort; zum Schließen den Filter-Knopf erneut antippen. */}
+        <div className="flex flex-wrap justify-end gap-2">
+          <button type="submit" className="min-h-11 rounded-xl bg-blue-600 px-6 text-sm font-semibold text-white hover:bg-blue-700">OK</button>
+        </div>
       </form>}
 
       {groupMode === 'dailyClose' ? (
@@ -574,7 +575,7 @@ function DailyCloseListView({ sessions, selectedIds, onToggle, onToggleAll, onOp
         return <div key={session.id} className="flex flex-wrap items-center gap-3 rounded-2xl border border-gray-200 bg-white p-3 shadow-sm dark:border-gray-700 dark:bg-gray-800">
           <button aria-label="Abschluss auswählen" onClick={() => onToggle(session.id)} className="text-blue-600 dark:text-blue-400">{selectedIds.has(session.id) ? <CheckSquare className="h-5 w-5" /> : <Square className="h-5 w-5" />}</button>
           <div className="min-w-[190px] flex-1"><p className="font-semibold text-gray-900 dark:text-gray-100">{receipt}</p><p className="text-xs text-gray-500">{formatDate(at)} · {formatTime(at)} Uhr · abgeschlossen von {session.dailyCloseFinalizedByName ?? session.closedByName ?? 'Unbekannt'}</p></div>
-          <div className="text-right text-xs text-gray-500">Kassenbestand bei Abschluss <p className="text-sm font-bold text-gray-900 dark:text-gray-100">{formatCurrency(session.closingBalance ?? 0)}</p></div>
+          <div className="text-right text-xs text-gray-500">Kassenbestand <p className="text-sm font-bold text-gray-900 dark:text-gray-100">{formatCurrency(session.closingBalance ?? 0)}</p></div>
           <div className={`text-right text-xs ${Math.abs(session.difference ?? 0) > 0.009 ? 'text-rose-600 dark:text-rose-400' : 'text-green-700 dark:text-green-400'}`}>Differenz <p className="text-sm font-bold">{formatCurrency(session.difference ?? 0)}</p></div>
           <button onClick={() => onOpen(session)} className="flex items-center gap-1 rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-700"><Eye className="h-3.5 w-3.5" /> Bericht</button>
         </div>;
@@ -638,14 +639,14 @@ function CategoryGroupView({ transactions, categories, sort }: { transactions: T
   return (
     <div className="space-y-3">
       {groups.map((g) => (
-        <CategoryGroupCard sort={sort} key={g.cat?.id ?? g.label} cat={g.cat} label={g.label} total={g.total} count={g.count} pfand={g.pfand} items={g.items} />
+        <CategoryGroupCard key={g.cat?.id ?? g.label} cat={g.cat} label={g.label} total={g.total} count={g.count} pfand={g.pfand} items={g.items} />
       ))}
     </div>
   );
 }
 
-function CategoryGroupCard({ cat, label, total, count, pfand, items, sort }: {
-  sort: JournalSort; cat: Category | null; label: string; total: number; count: number; pfand: number;
+function CategoryGroupCard({ cat, label, total, count, pfand, items }: {
+  cat: Category | null; label: string; total: number; count: number; pfand: number;
   items: { name: string; price: number; quantity: number; taxRate: number; timestamp: number; pfand: number }[];
 }) {
   const [expanded, setExpanded] = useState(false);
@@ -680,7 +681,7 @@ function CategoryGroupCard({ cat, label, total, count, pfand, items, sort }: {
               </tr>
             </thead>
             <tbody>
-              {sortGroupItems(items, sort).map((item, i) => (
+              {items.sort((a, b) => b.timestamp - a.timestamp).map((item, i) => (
                 <tr key={i} className="text-gray-600 dark:text-gray-400">
                   <td className="py-1">{item.name}</td>
                   <td className="py-1 text-right">{formatCurrency(item.price)}</td>
@@ -722,14 +723,14 @@ function ArticleGroupView({ transactions, sort, products = NO_PRODUCTS }: { tran
   return (
     <div className="space-y-2">
       {groups.map((g, i) => (
-        <ArticleGroupCard sort={sort} key={i} spirit={g.spirit} name={g.name} total={g.total} count={g.count} price={g.price} taxRate={g.taxRate} pfand={g.pfand} instances={g.instances} />
+        <ArticleGroupCard key={i} spirit={g.spirit} name={g.name} total={g.total} count={g.count} price={g.price} taxRate={g.taxRate} pfand={g.pfand} instances={g.instances} />
       ))}
     </div>
   );
 }
 
-function ArticleGroupCard({ spirit, name, total, count, price, taxRate, pfand, instances, sort }: {
-  sort: JournalSort; spirit?: Product['spiritType']; name: string; total: number; count: number; price: number; taxRate: number; pfand: number;
+function ArticleGroupCard({ spirit, name, total, count, price, taxRate, pfand, instances }: {
+  spirit?: Product['spiritType']; name: string; total: number; count: number; price: number; taxRate: number; pfand: number;
   instances: { quantity: number; timestamp: number }[];
 }) {
   const [expanded, setExpanded] = useState(false);
@@ -771,7 +772,7 @@ function ArticleGroupCard({ spirit, name, total, count, price, taxRate, pfand, i
               </tr>
             </thead>
             <tbody>
-              {sortGroupItems(instances, sort).map((inst, i) => (
+              {instances.sort((a, b) => b.timestamp - a.timestamp).map((inst, i) => (
                 <tr key={i} className="text-gray-600 dark:text-gray-400">
                   <td className="py-1">{formatDate(inst.timestamp)}</td>
                   <td className="py-1">{formatTime(inst.timestamp)}</td>

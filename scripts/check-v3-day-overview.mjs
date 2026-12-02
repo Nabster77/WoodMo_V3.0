@@ -65,10 +65,10 @@ assert.match(admin, /Kassensitzung \$\{index \+ 1\} von \$\{parts\.length\}/);
 assert.match(admin, /formatDailyCloseReceiptNumber\(session\.dailyCloseReceiptNumber/, 'Tagesinfo zeigt volle Belegnummer TA-…');
 console.log('check-v3-day-overview: OK');
 
-// Journal: Anfangsbestand = erste Kasse je Standort im Zeitraum (Woche/Monat summieren die Tage nicht auf).
+// Journal: Anfangsbestand zählt je Standort/Tag nur die erste Kasse.
 const { openingBalanceOfDays } = await import('../src/lib/dayOverview.ts');
 assert.equal(openingBalanceOfDays([A, B, C]), 359, '17.11.: nur der Morgenbestand 359,00');
-assert.equal(openingBalanceOfDays([A, B, C, other, yesterday, discarded]), 50 + 100, 'je Standort die erste Kasse des Zeitraums (BR 16.11. = 50, FN = 100)');
+assert.equal(openingBalanceOfDays([A, B, C, other, yesterday, discarded]), 359 + 100 + 50, 'je Standort und Tag');
 assert.equal(openingBalanceOfDays([]), 0);
 const journal = readFileSync(new URL('../src/components/Journal/JournalScreen.tsx', import.meta.url), 'utf8');
 assert.match(journal, /const totalOpeningBalance = openingBalanceOfDays\(relevantSessions\);/);
