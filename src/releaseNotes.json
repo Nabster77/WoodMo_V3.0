@@ -1,12 +1,9 @@
 {
-  "version": "3.47.1",
-  "title": "WOODMO Update 3.47.1: Weniger Daten, stabilere Übertragung",
+  "version": "3.47.2",
+  "title": "WOODMO Update 3.47.2: Klarere Bar/Karte-Anzeige im Tagesabschluss",
   "notes": [
-    "Verkäufe gehen weiterhin sofort in die Cloud – daran ändert sich nichts.",
-    "Daten, die aus der Cloud kommen, werden nicht mehr erneut hochgeladen (keine unnötigen „wartend“-Einträge mehr).",
-    "Weniger Datenverbrauch: Artikelkatalog und bekannte offene Kassen alle 5 Minuten statt alle 30 Sekunden, Stornojournal alle 2 Minuten.",
-    "Das Gerät hält nur noch die aktuellen Tage lokal; die Cloud behält alles. Verhindert vollen Speicher.",
-    "Beim Update-Abgleich gibt es „Abbrechen – weiterarbeiten“; die Buchungen werden im Hintergrund weiter übertragen.",
-    "„Sync Cloud“ lädt alles sofort frisch."
+    "Tagesabschluss zeigt jetzt „Bar kassiert“ und „Karte kassiert“ jeweils inklusive Pfand. Der Kartenbetrag muss 1:1 der SumUp-Summe bzw. der Gutschrift auf dem Bankkonto entsprechen.",
+    "Der Warenumsatz ohne Pfand (Bar / Karte) steht klein darunter.",
+    "Nur Anzeige: Berechnungen, Kassenbestand und gespeicherte Tagesabschlüsse bleiben unverändert."
   ]
 }
