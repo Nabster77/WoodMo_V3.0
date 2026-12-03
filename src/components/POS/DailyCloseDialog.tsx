@@ -153,8 +153,10 @@ export function DailyCloseDialog({ session, transactions, stornos = [], currentS
   const cardTillTransactionTotal = sessionTx
     .filter((transaction) => transaction.paymentMethod === 'card')
     .reduce((sum, transaction) => sum + transaction.total, 0);
-  const cashTxCount = sessionTx.filter((transaction) => transaction.paymentMethod === 'cash').length;
-  const cardTxCount = sessionTx.filter((transaction) => transaction.paymentMethod === 'card').length;
+  // Bon-Anzahl ohne Storno-Gegenbuchungen (Storno ist kein eigener Verkauf; Betrag ist trotzdem abgezogen).
+  const isOriginalBon = (transaction: Transaction) => (transaction as { isStornoProjection?: boolean }).isStornoProjection !== true;
+  const cashTxCount = sessionTx.filter((transaction) => transaction.paymentMethod === 'cash' && isOriginalBon(transaction)).length;
+  const cardTxCount = sessionTx.filter((transaction) => transaction.paymentMethod === 'card' && isOriginalBon(transaction)).length;
   const taxByRate = useMemo(() => mergeTaxByRate(sessionTx), [sessionTx]);
   const totalTax = [...taxByRate.values()].reduce((s, v) => s + v, 0);
   // Netto/USt inkl. Pfand (ab 17.11.2026 im Bon gespeichert; aeltere Bons ohne Pfand-USt).
@@ -277,7 +279,6 @@ export function DailyCloseDialog({ session, transactions, stornos = [], currentS
                 {/* Bar/Karte inkl. Pfand = tatsächlich kassiert; Karte muss 1:1 SumUp/Bankkonto entsprechen. */}
                 <Row label={`Bar kassiert inkl. Pfand (${cashTxCount} Bons)`} value={<MoneyAmount value={cashTillTransactionTotal} />} bold />
                 <Row label={`Karte kassiert inkl. Pfand (${cardTxCount} Bons) = SumUp`} value={<MoneyAmount value={cardTillTransactionTotal} />} bold />
-                <Row label="davon Ware ohne Pfand: Bar / Karte" value={<span>{formatCurrency(cashTxTotal)} / {formatCurrency(cardTxTotal)}</span>} />
                 <Row label="Enthaltene Mehrwertsteuer (Ware + Pfand)" value={<MoneyAmount value={totalTax} />} />
               </div>
             </div>
@@ -528,10 +529,13 @@ async function generatePDF(
   const taxEntries = Object.entries(sums.taxByRate).map(([rate, amount]) => [Number(rate), amount] as const).sort((a, b) => a[0] - b[0]);
   const totalTax = taxEntries.reduce((sum, [, amount]) => sum + amount, 0);
   const receiptPfandTax = txList.reduce((sum, transaction) => sum + transactionPfandTax(transaction), 0);
-  const cashBons = txList.filter((transaction) => transaction.paymentMethod === 'cash');
-  const cardBons = txList.filter((transaction) => transaction.paymentMethod === 'card');
-  const cashCollected = Math.round(cashBons.reduce((sum, transaction) => sum + transaction.total, 0) * 100) / 100;
-  const cardCollected = Math.round(cardBons.reduce((sum, transaction) => sum + transaction.total, 0) * 100) / 100;
+  const cashTx = txList.filter((transaction) => transaction.paymentMethod === 'cash');
+  const cardTx = txList.filter((transaction) => transaction.paymentMethod === 'card');
+  const cashCollected = Math.round(cashTx.reduce((sum, transaction) => sum + transaction.total, 0) * 100) / 100;
+  const cardCollected = Math.round(cardTx.reduce((sum, transaction) => sum + transaction.total, 0) * 100) / 100;
+  const notStorno = (transaction: Transaction) => (transaction as { isStornoProjection?: boolean }).isStornoProjection !== true;
+  const cashBons = cashTx.filter(notStorno);
+  const cardBons = cardTx.filter(notStorno);
   // These are display values for the receipt only. They do not change the
   // sales, cash-balance, or tax calculations above.
   const pfandIncome = txList.reduce((sum, transaction) => sum + transaction.items
