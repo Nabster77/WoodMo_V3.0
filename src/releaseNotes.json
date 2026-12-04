@@ -1,9 +1,7 @@
 {
-  "version": "3.47.2",
-  "title": "WOODMO Update 3.47.2: Klarere Bar/Karte-Anzeige im Tagesabschluss",
+  "version": "3.47.3",
+  "title": "WOODMO Update 3.47.3: Rückkehr zum Stand 3.47.1",
   "notes": [
-    "Tagesabschluss zeigt jetzt „Bar kassiert“ und „Karte kassiert“ jeweils inklusive Pfand. Der Kartenbetrag muss 1:1 der SumUp-Summe bzw. der Gutschrift auf dem Bankkonto entsprechen.",
-    "Der Warenumsatz ohne Pfand (Bar / Karte) steht klein darunter.",
-    "Nur Anzeige: Berechnungen, Kassenbestand und gespeicherte Tagesabschlüsse bleiben unverändert."
+    "Tagesabschluss-Anzeige wieder wie in 3.47.1. Keine Änderung an Buchungen oder Daten."
   ]
 }
