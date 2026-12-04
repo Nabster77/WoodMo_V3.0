@@ -1,9 +1,8 @@
 {
-  "version": "3.47.2",
-  "title": "WOODMO Update 3.47.2: Klarere Bar/Karte-Anzeige im Tagesabschluss",
+  "version": "3.47.3",
+  "title": "WOODMO Update 3.47.3: Weniger unnötige Cloud-Abfragen beim Start",
   "notes": [
-    "Tagesabschluss zeigt jetzt „Bar kassiert“ und „Karte kassiert“ jeweils inklusive Pfand. Der Kartenbetrag muss 1:1 der SumUp-Summe bzw. der Gutschrift auf dem Bankkonto entsprechen.",
-    "Der Warenumsatz ohne Pfand (Bar / Karte) steht klein darunter.",
-    "Nur Anzeige: Berechnungen, Kassenbestand und gespeicherte Tagesabschlüsse bleiben unverändert."
+    "Geräte fragen die Cloud beim Start erst ab, wenn die Anmeldung steht. Das vermeidet vereinzelte Fehlermeldungen im Server-Protokoll.",
+    "Keine Änderung an Buchungen, Kassen oder Tagesabschlüssen."
   ]
 }

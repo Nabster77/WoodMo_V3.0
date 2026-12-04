@@ -262,6 +262,9 @@ export async function verifyDiagnosticsPassword(password: string): Promise<void>
 export async function diagnosticsTick(ctx: DiagContext, handlers: DiagHandlers): Promise<void> {
   let mode = getDiagMode();
   if (mode === 'off' || !supabase || !navigator.onLine) return;
+  // 4.12.: Ohne gültige Cloud-Anmeldung (z. B. direkt nach dem Start) nicht anonym abfragen (gäbe 401); nächster Durchlauf.
+  const { data: auth } = await supabase.auth.getSession();
+  if (!auth.session) return;
   const id = getDeviceId();
   const { data: row, error } = await supabase.from(TABLE).select('*').eq('device_id', id).maybeSingle();
   if (error) throw new Error(error.message);
