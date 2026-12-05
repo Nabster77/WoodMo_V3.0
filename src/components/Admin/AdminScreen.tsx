@@ -1567,7 +1567,7 @@ function DayInfoDialog({ location, date, categories, transactions, parts, onClos
               {transactions.length > 0 && (
                 <details className="group" open>
                   <summary className="flex min-h-10 cursor-pointer list-none items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-gray-400 [&::-webkit-details-marker]:hidden"><ChevronDown className="h-4 w-4 transition-transform group-open:rotate-180" /> Verkäufe ({transactions.length})</summary>
-                  <div className="max-h-96 overflow-y-auto rounded-xl border border-gray-100 dark:border-gray-700">
+                  <div className="max-h-[8.5rem] overflow-y-auto rounded-xl border border-gray-100 dark:border-gray-700">
                     {[...transactions].sort((a, b) => b.timestamp - a.timestamp).map((tx) => (
                       <SaleRow key={tx.id} tx={tx} />
                     ))}
@@ -1579,7 +1579,7 @@ function DayInfoDialog({ location, date, categories, transactions, parts, onClos
               {parts.length > 0 && (
                 <details className="group">
                   <summary className="flex min-h-10 cursor-pointer list-none items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-gray-400 [&::-webkit-details-marker]:hidden"><ChevronDown className="h-4 w-4 transition-transform group-open:rotate-180" /> Kassensitzungen ({parts.length})</summary>
-                  <div className="max-h-96 space-y-3 overflow-y-auto">
+                  <div className="space-y-3">
               {parts.length > 1 && (
                 <p className="rounded-xl bg-blue-50 px-3 py-2 text-xs font-medium text-blue-800 dark:bg-blue-900/20 dark:text-blue-200">{parts.length} Kassensitzungen an diesem Tag. Umsatz und Warengruppen sind zusammengerechnet, Bestände stehen je Sitzung.</p>
               )}
@@ -1644,7 +1644,7 @@ function DayInfoDialog({ location, date, categories, transactions, parts, onClos
               {categoryAgg.length > 0 && (
                 <details className="group">
                   <summary className="flex min-h-10 cursor-pointer list-none items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-gray-400 [&::-webkit-details-marker]:hidden"><ChevronDown className="h-4 w-4 transition-transform group-open:rotate-180" /> Warengruppen</summary>
-                  <div className="max-h-96 overflow-y-auto rounded-xl border border-gray-100 dark:border-gray-700">
+                  <div className="overflow-hidden rounded-xl border border-gray-100 dark:border-gray-700">
                     <table className="w-full text-sm">
                       <thead className="bg-gray-50 text-xs uppercase tracking-wide text-gray-400 dark:bg-gray-900/40">
                         <tr>
@@ -1673,7 +1673,7 @@ function DayInfoDialog({ location, date, categories, transactions, parts, onClos
               {productAgg.length > 0 && (
                 <details className="group">
                   <summary className="flex min-h-10 cursor-pointer list-none items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-gray-400 [&::-webkit-details-marker]:hidden"><ChevronDown className="h-4 w-4 transition-transform group-open:rotate-180" /> Artikel-Detail</summary>
-                  <div className="max-h-96 overflow-y-auto overflow-x-auto rounded-xl border border-gray-100 dark:border-gray-700">
+                  <div className="max-h-[10.5rem] overflow-y-auto overflow-x-auto rounded-xl border border-gray-100 dark:border-gray-700">
                     <table className="w-full text-sm">
                       <thead className="sticky top-0 bg-gray-50 text-xs uppercase tracking-wide text-gray-400 dark:bg-gray-900/40">
                         <tr>
