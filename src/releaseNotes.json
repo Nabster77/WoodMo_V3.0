@@ -1,8 +1,9 @@
 {
   "version": "3.47.3",
-  "title": "WOODMO Update 3.47.3: Weniger unnötige Cloud-Abfragen beim Start",
+  "title": "WOODMO Update 3.47.3: Kleine Aufräumarbeiten",
   "notes": [
     "Geräte fragen die Cloud beim Start erst ab, wenn die Anmeldung steht. Das vermeidet vereinzelte Fehlermeldungen im Server-Protokoll.",
+    "Im Tagesinfo-Fenster entfällt der unverständliche Satz unter „Anfangsbestandskorrekturen“. Die Zahlen bleiben unverändert.",
     "Keine Änderung an Buchungen, Kassen oder Tagesabschlüssen."
   ]
 }

@@ -1633,7 +1633,6 @@ function DayInfoDialog({ location, date, categories, transactions, parts, onClos
                   {session.corrections.length > 0 && (
                     <section className="rounded-2xl border border-amber-200 bg-amber-50 p-3 dark:border-amber-800 dark:bg-amber-900/10">
                       <h3 className="text-sm font-bold text-amber-900 dark:text-amber-200">Anfangsbestandskorrekturen</h3>
-                      <p className="mt-1 text-xs text-gray-600 dark:text-gray-300">Bereits im angezeigten Anfangsbestand enthalten; wird nicht erneut abgezogen oder addiert.</p>
                       <div className="mt-2 space-y-2">
                         {[...session.corrections].sort((a, b) => b.timestamp - a.timestamp).map((correction) => {
                           const difference = Math.round((correction.newAmount - correction.oldAmount) * 100) / 100;
