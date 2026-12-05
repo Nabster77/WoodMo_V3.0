@@ -1,9 +1,11 @@
 {
   "version": "3.47.3",
-  "title": "WOODMO Update 3.47.3: Kleine Aufräumarbeiten",
+  "title": "WOODMO Update 3.47.3: Übersichtlichere Kassen-Übersicht",
   "notes": [
-    "Geräte fragen die Cloud beim Start erst ab, wenn die Anmeldung steht. Das vermeidet vereinzelte Fehlermeldungen im Server-Protokoll.",
-    "Im Tagesinfo-Fenster entfällt der unverständliche Satz unter „Anfangsbestandskorrekturen“. Die Zahlen bleiben unverändert.",
-    "Keine Änderung an Buchungen, Kassen oder Tagesabschlüssen."
+    "Kassen-Übersicht: Auf jeder Karte steht nur noch die Anzahl der Verkäufe. Die einzelnen Verkäufe stehen im Info-Fenster.",
+    "Das Info-Fenster ist größer; Kassensitzungen, Warengruppen, Artikel und Verkäufe stehen nebeneinander, die Verkäufe sind gleich aufgeklappt.",
+    "Der unverständliche Satz unter „Anfangsbestandskorrekturen“ entfällt. Die Zahlen bleiben unverändert.",
+    "Geräte fragen die Cloud beim Start erst ab, wenn die Anmeldung steht (weniger Fehlermeldungen im Server-Protokoll).",
+    "Nur Anzeige und Start: keine Änderung an Buchungen, Kassen oder Tagesabschlüssen."
   ]
 }
