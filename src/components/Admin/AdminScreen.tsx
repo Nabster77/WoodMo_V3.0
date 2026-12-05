@@ -322,7 +322,7 @@ export function AdminScreen({ onResetAllData, onDeviceSetup, testMode = false, o
         </div>
       )}
       <div className="flex-1 overflow-y-auto">
-        {tab === 'sessions' ? <LiveSessionOverview transactions={overviewTransactions} cashSessions={props.cashSessions} stornos={props.stornos} categories={props.categories} activeSession={props.activeSession} selectedLocation={props.selectedLocation} onSwitchLocation={props.onSwitchLocation} onOpenCash={props.onOpenCash} exportedByName={props.currentStaff?.name} />
+        {tab === 'sessions' ? <LiveSessionOverview staffUsers={props.staffUsers} transactions={overviewTransactions} cashSessions={props.cashSessions} stornos={props.stornos} categories={props.categories} activeSession={props.activeSession} selectedLocation={props.selectedLocation} onSwitchLocation={props.onSwitchLocation} onOpenCash={props.onOpenCash} exportedByName={props.currentStaff?.name} />
           : tab === 'categories' ? <CategoryManager {...props} />
             : tab === 'products' ? <ProductManager {...props} testMode={testMode} />
               : tab === 'shots' ? <ShotManager shots={props.shotOptions} onChange={props.onUpdateShotOptions} onDirtyChange={(dirty) => { setShotDraftDirty(dirty); onShotDraftDirtyChange?.(dirty); }} />
@@ -1031,7 +1031,7 @@ function ProductModal({ product, categories, pfandSettings, onSave, onClose }: {
 
 // ---- Live Session Overview ----
 
-function LiveSessionOverview({ transactions, cashSessions, stornos, categories, activeSession, selectedLocation, onSwitchLocation, onOpenCash, exportedByName }: {
+function LiveSessionOverview({ transactions, cashSessions, stornos, categories, activeSession, selectedLocation, onSwitchLocation, onOpenCash, exportedByName, staffUsers }: {
   transactions: Transaction[];
   stornos: StornoRecord[];
   cashSessions: CashSession[];
@@ -1041,6 +1041,7 @@ function LiveSessionOverview({ transactions, cashSessions, stornos, categories, 
   onSwitchLocation: (loc: Location) => void;
   onOpenCash?: () => void;
   exportedByName?: string;
+  staffUsers?: StaffUser[];
 }) {
   // 27.11.: Beim Öffnen immer das heutige Datum („letzter Umsatztag“ bleibt als Sprungziel).
   const [selectedDate, setSelectedDate] = useState<string>(() => formatDateISO(Date.now()));
@@ -1216,6 +1217,7 @@ function LiveSessionOverview({ transactions, cashSessions, stornos, categories, 
           categories={categories}
           transactions={locationData.find((d) => d.loc === infoLocation)?.txToday ?? []}
           parts={locationData.find((d) => d.loc === infoLocation)?.day.parts ?? []}
+          staffUsers={staffUsers ?? []}
           onClose={() => setInfoLocation(null)}
         />
       )}
@@ -1425,12 +1427,13 @@ function LocationSessionCard({ loc, session, sessionCount, total, count, totalTa
 
 const RED_TEXT = 'text-red-600 dark:text-red-400';
 
-function DayInfoDialog({ location, date, categories, transactions, parts, onClose }: {
+function DayInfoDialog({ location, date, categories, transactions, parts, staffUsers = [], onClose }: {
   location: Location;
   date: string;
   categories: Category[];
   transactions: Transaction[];
   parts: DaySessionPart[];
+  staffUsers?: StaffUser[];
   onClose: () => void;
 }) {
   const dateLabel = new Date(date + 'T00:00:00').toLocaleDateString('de-DE', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' });
@@ -1623,10 +1626,12 @@ function DayInfoDialog({ location, date, categories, transactions, parts, onClos
                       {session.dailyCloseReceiptNumber ? ` · ${formatDailyCloseReceiptNumber(session.dailyCloseReceiptNumber, session.dailyCloseReceiptLocation ?? session.location, session.dailyCloseFinalizedAt ?? session.closedAt ?? session.openedAt, session.dailyCloseReceiptYear) ?? session.dailyCloseReceiptNumber}` : ''}
                       {` · geöffnet ${formatTime(session.openedAt)}`}
                       {(() => {
-                        // 5.12.: Aktueller Mitarbeiter an der offenen Kasse (zuletzt angemeldet, noch nicht abgemeldet).
+                        // 5.12.: Aktueller Mitarbeiter an der offenen Kasse. Ein Verwaltungs-Login (Administrator) zählt nur, wenn kein anderer Mitarbeiter angemeldet ist.
                         if (session.closed || !session.staffLoginIntervals?.length) return '';
-                        const current = [...session.staffLoginIntervals].filter((iv) => iv.logoutAt === undefined).sort((a, b) => b.loginAt - a.loginAt)[0];
-                        return current ? ` · angemeldet: ${current.staffName} seit ${formatTime(current.loginAt)}` : ' · niemand angemeldet';
+                        const open = [...session.staffLoginIntervals].filter((iv) => iv.logoutAt === undefined).sort((a, b) => b.loginAt - a.loginAt);
+                        const isAdmin = (id: string) => staffUsers.find((u) => u.id === id)?.role === 'administrator';
+                        const current = open.find((iv) => !isAdmin(iv.staffId)) ?? open[0];
+                        return ` · ${current ? current.staffName : 'abgemeldet'}`;
                       })()}
                       {parts.length > 1 ? ` · ${sessionTx.length} Verkäufe` : ''}
                     </p>
