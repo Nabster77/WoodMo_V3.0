@@ -1434,8 +1434,10 @@ function DayInfoDialog({ location, date, categories, transactions, parts, onClos
   onClose: () => void;
 }) {
   const dateLabel = new Date(date + 'T00:00:00').toLocaleDateString('de-DE', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' });
-  // 5.12.: Ist ein Bon aufgeklappt, bekommt die Verkaufsliste mehr Höhe, damit man nicht extra scrollen muss.
-  const [openSaleCount, setOpenSaleCount] = useState(0);
+  // 5.12.: Wer ist gerade an der (offenen) Kasse angemeldet? Aus den Anmeldezeiten der Sitzung.
+  const loggedInNames = [...new Set(parts.filter((p) => !p.session.closed)
+    .flatMap((p) => (p.session.staffLoginIntervals ?? []).filter((iv) => iv.logoutAt === undefined).map((iv) => iv.staffName)))];
+  const hasOpenSession = parts.some((p) => !p.session.closed);
   const taxByRateMap = mergeTaxByRate(transactions);
   const rateKeys = sortedRateKeys(taxByRateMap);
   const total = transactions.reduce((s, t) => s + t.subtotal, 0);
@@ -1494,7 +1496,7 @@ function DayInfoDialog({ location, date, categories, transactions, parts, onClos
             </div>
             <div>
               <h3 className="text-lg font-bold text-gray-900 dark:text-gray-100">{location} · Tagesinfo</h3>
-              <p className="text-xs text-gray-500 dark:text-gray-400">{dateLabel}</p>
+              <p className="text-xs text-gray-500 dark:text-gray-400">{dateLabel}{hasOpenSession ? ` · Angemeldet: ${loggedInNames.length > 0 ? loggedInNames.join(', ') : 'niemand'}` : ''}</p>
             </div>
           </div>
           <button onClick={onClose} className="flex h-8 w-8 items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-700">
@@ -1569,9 +1571,9 @@ function DayInfoDialog({ location, date, categories, transactions, parts, onClos
               {transactions.length > 0 && (
                 <details className="group" open>
                   <summary className="flex min-h-10 cursor-pointer list-none items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-gray-400 [&::-webkit-details-marker]:hidden"><ChevronDown className="h-4 w-4 transition-transform group-open:rotate-180" /> Verkäufe ({transactions.length})</summary>
-                  <div className={`overflow-y-auto rounded-xl border border-gray-100 dark:border-gray-700 ${openSaleCount > 0 ? 'max-h-[24rem]' : 'max-h-[9.5rem]'}`}>
+                  <div className="max-h-[11rem] overflow-y-auto rounded-xl border border-gray-100 dark:border-gray-700">
                     {[...transactions].sort((a, b) => b.timestamp - a.timestamp).map((tx) => (
-                      <SaleRow key={tx.id} tx={tx} onOpenChange={(o) => setOpenSaleCount((c) => Math.max(0, c + (o ? 1 : -1)))} />
+                      <SaleRow key={tx.id} tx={tx} />
                     ))}
                   </div>
                 </details>
@@ -1581,7 +1583,7 @@ function DayInfoDialog({ location, date, categories, transactions, parts, onClos
               {productAgg.length > 0 && (
                 <details className="group">
                   <summary className="flex min-h-10 cursor-pointer list-none items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-gray-400 [&::-webkit-details-marker]:hidden"><ChevronDown className="h-4 w-4 transition-transform group-open:rotate-180" /> Artikel-Detail</summary>
-                  <div className="max-h-[9.5rem] overflow-y-auto overflow-x-auto rounded-xl border border-gray-100 dark:border-gray-700">
+                  <div className="max-h-[11rem] overflow-y-auto overflow-x-auto rounded-xl border border-gray-100 dark:border-gray-700">
                     <table className="w-full text-sm">
                       <thead className="sticky top-0 bg-gray-50 text-xs uppercase tracking-wide text-gray-400 dark:bg-gray-900/40">
                         <tr>
@@ -1711,8 +1713,11 @@ function DayInfoDialog({ location, date, categories, transactions, parts, onClos
 }
 
 // Verkaufszeile mit aufklappbaren Bon-Details (25.11.): zeigt, wie sich der Betrag zusammensetzt.
-function SaleRow({ tx, onOpenChange }: { tx: Transaction; onOpenChange?: (open: boolean) => void }) {
+function SaleRow({ tx }: { tx: Transaction }) {
   const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  // 5.12.: Aufgeklappter Bon wird in der Liste sichtbar gescrollt; das Fenster selbst bleibt gleich groß.
+  useEffect(() => { if (open) rootRef.current?.scrollIntoView({ block: 'nearest' }); }, [open]);
   const goods = tx.items.filter((i) => !i.isPfandRetoure);
   const retoures = tx.items.filter((i) => i.isPfandRetoure);
   const retoureQty = retoures.reduce((sum, i) => sum + i.quantity, 0);
@@ -1722,8 +1727,8 @@ function SaleRow({ tx, onOpenChange }: { tx: Transaction; onOpenChange?: (open: 
   const pfandBack = retoures.reduce((sum, i) => sum + Math.abs(i.pfand || 0), 0);
   const money = (v: number) => formatCurrency(Math.round(v * 100) / 100);
   return (
-    <div className="border-b border-gray-50 text-xs last:border-0 dark:border-gray-700/50">
-      <button type="button" onClick={() => { const next = !open; setOpen(next); onOpenChange?.(next); }} aria-expanded={open} className="flex min-h-9 w-full items-center justify-between gap-2 px-3 py-1.5 text-left">
+    <div ref={rootRef} className="border-b border-gray-50 text-xs last:border-0 dark:border-gray-700/50">
+      <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} className="flex min-h-9 w-full items-center justify-between gap-2 px-3 py-1.5 text-left">
         <div className="flex min-w-0 items-center gap-2 text-gray-500 dark:text-gray-400">
           <ChevronDown className={`h-3 w-3 shrink-0 transition-transform ${open ? 'rotate-180' : ''}`} />
           <span className="shrink-0">{formatTime(tx.timestamp)}</span>
