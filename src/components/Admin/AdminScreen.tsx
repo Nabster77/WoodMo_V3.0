@@ -1434,6 +1434,8 @@ function DayInfoDialog({ location, date, categories, transactions, parts, onClos
   onClose: () => void;
 }) {
   const dateLabel = new Date(date + 'T00:00:00').toLocaleDateString('de-DE', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' });
+  // 5.12.: Ist ein Bon aufgeklappt, bekommt die Verkaufsliste mehr Höhe, damit man nicht extra scrollen muss.
+  const [openSaleCount, setOpenSaleCount] = useState(0);
   const taxByRateMap = mergeTaxByRate(transactions);
   const rateKeys = sortedRateKeys(taxByRateMap);
   const total = transactions.reduce((s, t) => s + t.subtotal, 0);
@@ -1567,14 +1569,44 @@ function DayInfoDialog({ location, date, categories, transactions, parts, onClos
               {transactions.length > 0 && (
                 <details className="group" open>
                   <summary className="flex min-h-10 cursor-pointer list-none items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-gray-400 [&::-webkit-details-marker]:hidden"><ChevronDown className="h-4 w-4 transition-transform group-open:rotate-180" /> Verkäufe ({transactions.length})</summary>
-                  <div className="max-h-[8.5rem] overflow-y-auto rounded-xl border border-gray-100 dark:border-gray-700">
+                  <div className={`overflow-y-auto rounded-xl border border-gray-100 dark:border-gray-700 ${openSaleCount > 0 ? 'max-h-[24rem]' : 'max-h-[9.5rem]'}`}>
                     {[...transactions].sort((a, b) => b.timestamp - a.timestamp).map((tx) => (
-                      <SaleRow key={tx.id} tx={tx} />
+                      <SaleRow key={tx.id} tx={tx} onOpenChange={(o) => setOpenSaleCount((c) => Math.max(0, c + (o ? 1 : -1)))} />
                     ))}
                   </div>
                 </details>
               )}
 
+              {/* Product breakdown */}
+              {productAgg.length > 0 && (
+                <details className="group">
+                  <summary className="flex min-h-10 cursor-pointer list-none items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-gray-400 [&::-webkit-details-marker]:hidden"><ChevronDown className="h-4 w-4 transition-transform group-open:rotate-180" /> Artikel-Detail</summary>
+                  <div className="max-h-[9.5rem] overflow-y-auto overflow-x-auto rounded-xl border border-gray-100 dark:border-gray-700">
+                    <table className="w-full text-sm">
+                      <thead className="sticky top-0 bg-gray-50 text-xs uppercase tracking-wide text-gray-400 dark:bg-gray-900/40">
+                        <tr>
+                          <th className="px-3 py-2 text-left font-semibold">Artikel</th>
+                          <th className="px-3 py-2 text-right font-semibold">Anz.</th>
+                          <th className="px-3 py-2 text-right font-semibold">Brutto</th>
+                          <th className="px-3 py-2 text-right font-semibold">MwSt</th>
+                          <th className="px-3 py-2 text-right font-semibold">Pfand</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {productAgg.map((p) => (
+                          <tr key={p.id} className="border-t border-gray-50 dark:border-gray-700/50">
+                            <td className="px-3 py-2 font-medium text-gray-900 dark:text-gray-100">{p.name}</td>
+                            <td className="px-3 py-2 text-right text-gray-600 dark:text-gray-400">{p.qty}</td>
+                            <td className="px-3 py-2 text-right font-bold text-gray-900 dark:text-gray-100">{formatCurrency(p.gross)}</td>
+                            <td className="px-3 py-2 text-right text-gray-500 dark:text-gray-400">{formatCurrency(p.tax)}</td>
+                            <td className="px-3 py-2 text-right text-green-600 dark:text-green-400">{formatCurrency(p.pfand)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </details>
+              )}
               {/* 24.11.: Kassensitzungen einklappbar, damit das Fenster kleiner bleibt. */}
               {parts.length > 0 && (
                 <details className="group">
@@ -1669,36 +1701,6 @@ function DayInfoDialog({ location, date, categories, transactions, parts, onClos
                 </details>
               )}
 
-              {/* Product breakdown */}
-              {productAgg.length > 0 && (
-                <details className="group">
-                  <summary className="flex min-h-10 cursor-pointer list-none items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-gray-400 [&::-webkit-details-marker]:hidden"><ChevronDown className="h-4 w-4 transition-transform group-open:rotate-180" /> Artikel-Detail</summary>
-                  <div className="max-h-[10.5rem] overflow-y-auto overflow-x-auto rounded-xl border border-gray-100 dark:border-gray-700">
-                    <table className="w-full text-sm">
-                      <thead className="sticky top-0 bg-gray-50 text-xs uppercase tracking-wide text-gray-400 dark:bg-gray-900/40">
-                        <tr>
-                          <th className="px-3 py-2 text-left font-semibold">Artikel</th>
-                          <th className="px-3 py-2 text-right font-semibold">Anz.</th>
-                          <th className="px-3 py-2 text-right font-semibold">Brutto</th>
-                          <th className="px-3 py-2 text-right font-semibold">MwSt</th>
-                          <th className="px-3 py-2 text-right font-semibold">Pfand</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {productAgg.map((p) => (
-                          <tr key={p.id} className="border-t border-gray-50 dark:border-gray-700/50">
-                            <td className="px-3 py-2 font-medium text-gray-900 dark:text-gray-100">{p.name}</td>
-                            <td className="px-3 py-2 text-right text-gray-600 dark:text-gray-400">{p.qty}</td>
-                            <td className="px-3 py-2 text-right font-bold text-gray-900 dark:text-gray-100">{formatCurrency(p.gross)}</td>
-                            <td className="px-3 py-2 text-right text-gray-500 dark:text-gray-400">{formatCurrency(p.tax)}</td>
-                            <td className="px-3 py-2 text-right text-green-600 dark:text-green-400">{formatCurrency(p.pfand)}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </details>
-              )}
               </div>
             </>
           )}
@@ -1709,7 +1711,7 @@ function DayInfoDialog({ location, date, categories, transactions, parts, onClos
 }
 
 // Verkaufszeile mit aufklappbaren Bon-Details (25.11.): zeigt, wie sich der Betrag zusammensetzt.
-function SaleRow({ tx }: { tx: Transaction }) {
+function SaleRow({ tx, onOpenChange }: { tx: Transaction; onOpenChange?: (open: boolean) => void }) {
   const [open, setOpen] = useState(false);
   const goods = tx.items.filter((i) => !i.isPfandRetoure);
   const retoures = tx.items.filter((i) => i.isPfandRetoure);
@@ -1721,7 +1723,7 @@ function SaleRow({ tx }: { tx: Transaction }) {
   const money = (v: number) => formatCurrency(Math.round(v * 100) / 100);
   return (
     <div className="border-b border-gray-50 text-xs last:border-0 dark:border-gray-700/50">
-      <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} className="flex min-h-9 w-full items-center justify-between gap-2 px-3 py-1.5 text-left">
+      <button type="button" onClick={() => { const next = !open; setOpen(next); onOpenChange?.(next); }} aria-expanded={open} className="flex min-h-9 w-full items-center justify-between gap-2 px-3 py-1.5 text-left">
         <div className="flex min-w-0 items-center gap-2 text-gray-500 dark:text-gray-400">
           <ChevronDown className={`h-3 w-3 shrink-0 transition-transform ${open ? 'rotate-180' : ''}`} />
           <span className="shrink-0">{formatTime(tx.timestamp)}</span>
