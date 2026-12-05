@@ -1434,10 +1434,6 @@ function DayInfoDialog({ location, date, categories, transactions, parts, onClos
   onClose: () => void;
 }) {
   const dateLabel = new Date(date + 'T00:00:00').toLocaleDateString('de-DE', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' });
-  // 5.12.: Wer ist gerade an der (offenen) Kasse angemeldet? Aus den Anmeldezeiten der Sitzung.
-  const loggedInNames = [...new Set(parts.filter((p) => !p.session.closed)
-    .flatMap((p) => (p.session.staffLoginIntervals ?? []).filter((iv) => iv.logoutAt === undefined).map((iv) => iv.staffName)))];
-  const hasOpenSession = parts.some((p) => !p.session.closed);
   const taxByRateMap = mergeTaxByRate(transactions);
   const rateKeys = sortedRateKeys(taxByRateMap);
   const total = transactions.reduce((s, t) => s + t.subtotal, 0);
@@ -1496,7 +1492,7 @@ function DayInfoDialog({ location, date, categories, transactions, parts, onClos
             </div>
             <div>
               <h3 className="text-lg font-bold text-gray-900 dark:text-gray-100">{location} · Tagesinfo</h3>
-              <p className="text-xs text-gray-500 dark:text-gray-400">{dateLabel}{hasOpenSession ? ` · Angemeldet: ${loggedInNames.length > 0 ? loggedInNames.join(', ') : 'niemand'}` : ''}</p>
+              <p className="text-xs text-gray-500 dark:text-gray-400">{dateLabel}</p>
             </div>
           </div>
           <button onClick={onClose} className="flex h-8 w-8 items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-700">
@@ -1626,6 +1622,12 @@ function DayInfoDialog({ location, date, categories, transactions, parts, onClos
                       {parts.length > 1 ? `Kassensitzung ${index + 1} von ${parts.length}` : 'Kassensitzung'}
                       {session.dailyCloseReceiptNumber ? ` · ${formatDailyCloseReceiptNumber(session.dailyCloseReceiptNumber, session.dailyCloseReceiptLocation ?? session.location, session.dailyCloseFinalizedAt ?? session.closedAt ?? session.openedAt, session.dailyCloseReceiptYear) ?? session.dailyCloseReceiptNumber}` : ''}
                       {` · geöffnet ${formatTime(session.openedAt)}`}
+                      {(() => {
+                        // 5.12.: Aktueller Mitarbeiter an der offenen Kasse (zuletzt angemeldet, noch nicht abgemeldet).
+                        if (session.closed || !session.staffLoginIntervals?.length) return '';
+                        const current = [...session.staffLoginIntervals].filter((iv) => iv.logoutAt === undefined).sort((a, b) => b.loginAt - a.loginAt)[0];
+                        return current ? ` · angemeldet: ${current.staffName} seit ${formatTime(current.loginAt)}` : ' · niemand angemeldet';
+                      })()}
                       {parts.length > 1 ? ` · ${sessionTx.length} Verkäufe` : ''}
                     </p>
                     <div className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
