@@ -322,7 +322,7 @@ export function AdminScreen({ onResetAllData, onDeviceSetup, testMode = false, o
         </div>
       )}
       <div className="flex-1 overflow-y-auto">
-        {tab === 'sessions' ? <LiveSessionOverview staffUsers={props.staffUsers} transactions={overviewTransactions} cashSessions={props.cashSessions} stornos={props.stornos} categories={props.categories} activeSession={props.activeSession} selectedLocation={props.selectedLocation} onSwitchLocation={props.onSwitchLocation} onOpenCash={props.onOpenCash} exportedByName={props.currentStaff?.name} />
+        {tab === 'sessions' ? <LiveSessionOverview transactions={overviewTransactions} staffUsers={props.staffUsers} cashSessions={props.cashSessions} stornos={props.stornos} categories={props.categories} activeSession={props.activeSession} selectedLocation={props.selectedLocation} onSwitchLocation={props.onSwitchLocation} onOpenCash={props.onOpenCash} exportedByName={props.currentStaff?.name} />
           : tab === 'categories' ? <CategoryManager {...props} />
             : tab === 'products' ? <ProductManager {...props} testMode={testMode} />
               : tab === 'shots' ? <ShotManager shots={props.shotOptions} onChange={props.onUpdateShotOptions} onDirtyChange={(dirty) => { setShotDraftDirty(dirty); onShotDraftDirtyChange?.(dirty); }} />
