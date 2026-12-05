@@ -48,14 +48,14 @@ export function WoodmoHome({ onCash, onAdmin, sessionOpen, location, status, tes
             </span>
           </button>
         </div>
-        <div className="flex max-w-full flex-wrap items-center justify-center gap-x-4 gap-y-1 text-xs gx-muted">
-          <span className="flex items-center gap-1.5">
-            {status === 'error' ? <WifiOff className="h-4 w-4 text-[color:var(--gx-err)]" /> : <Cloud className={`h-4 w-4 ${status === 'ok' ? 'text-[color:var(--gx-ok)]' : 'text-[color:var(--gx-warn)]'}`} />}
+        <div className="flex max-w-full flex-col items-center justify-center gap-1 text-sm gx-muted">
+          <span className="flex items-center gap-2 text-base font-semibold">
+            {status === 'error' ? <WifiOff className="h-5 w-5 text-[color:var(--gx-err)]" /> : <Cloud className={`h-5 w-5 ${status === 'ok' ? 'text-[color:var(--gx-ok)]' : 'text-[color:var(--gx-warn)]'}`} />}
             {status === 'error' ? 'Cloud / Abgleich prüfen' : status === 'pending' ? 'Cloud-Abgleich läuft oder steht aus' : 'Cloud verbunden'}
           </span>
           {status === 'error' && <button type="button" onClick={() => window.dispatchEvent(new Event('woodmo:cloud-login'))}
             className="gx-btn min-h-9 rounded-xl px-3 text-xs font-semibold">Cloud neu anmelden</button>}
-          {sessionOpen && <span>{location} · Kasse geöffnet</span>}
+          <span className="text-xs">{sessionOpen ? `${location} · Kasse geöffnet` : 'Kasse eröffnen'}</span>
           {testMode && <span className="font-semibold text-[color:var(--gx-warn)]">TESTMODUS</span>}
         </div>
         <div className="relative flex w-full items-center justify-center">
