@@ -1377,7 +1377,7 @@ function LocationSessionCard({ loc, session, sessionCount, total, count, totalTa
           )}
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
             {([
-              ['Umsatz brutto (inkl. Pfand)', total + totalPfand],
+              ['Umsatz brutto', total + totalPfand],
               ['Pfand eingenommen', pfandCollected],
               ['Pfandretoure gesamt', pfandReturned === 0 ? 0 : -Math.abs(pfandReturned)],
             ] as const).map(([label, value]) => (
