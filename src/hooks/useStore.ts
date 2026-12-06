@@ -11,7 +11,7 @@ import type { CloudData } from '@/lib/cloudPull';
 import { keyOf, mergeById, PFAND_SETTING_ID, type CatalogKind, type CatalogRow } from '@/lib/catalogSync';
 import type { TaxClass } from '@/types';
 import { DEFAULT_SHOTS, SHOT_CATEGORY_ID, SHOT_SETTING_ID, normalizeCategories, validShots } from '@/lib/shotCatalog';
-import { selectTransactionsToKeep } from '@/lib/historyTrim';
+import { selectTransactionsToKeep, selectSessionsToKeep } from '@/lib/historyTrim';
 
 function uid(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
@@ -76,7 +76,8 @@ export function useStore() {
   // 1.12.: Gespeichert wird die lokale Anzeigekopie; ist der Buchungsspeicher fast voll, bleiben nur offene Kassen, die
   // letzten zwei Tage und Bons ohne bestätigten Abschluss. Im Arbeitsspeicher und in der Cloud bleibt alles erhalten.
   useEffect(() => saveJSON(STORAGE_KEYS.transactions, selectTransactionsToKeep(transactions, cashSessions, NO_PENDING, Date.now())), [transactions, cashSessions]);
-  useEffect(() => saveJSON(STORAGE_KEYS.cashSessions, cashSessions), [cashSessions]);
+  // 7.12.: Auch die Kassensitzungen werden nur gekürzt lokal gespeichert (sonst passt die Cloud-Historie nicht in den Browserspeicher).
+  useEffect(() => saveJSON(STORAGE_KEYS.cashSessions, selectSessionsToKeep(cashSessions, Date.now())), [cashSessions]);
   useEffect(() => saveJSON(STORAGE_KEYS.selectedLocation, selectedLocation), [selectedLocation]);
   useEffect(() => saveJSON(STORAGE_KEYS.pfandSettings, pfandSettings), [pfandSettings]);
 
