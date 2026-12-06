@@ -1439,10 +1439,8 @@ function DayInfoDialog({ location, date, categories, transactions, parts, staffU
   const dateLabel = new Date(date + 'T00:00:00').toLocaleDateString('de-DE', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' });
   const taxByRateMap = mergeTaxByRate(transactions);
   const rateKeys = sortedRateKeys(taxByRateMap);
-  const total = transactions.reduce((s, t) => s + t.subtotal, 0);
   const totalNet = transactions.reduce((s, t) => s + transactionNet(t), 0);
   const totalTax = [...taxByRateMap.values()].reduce((s, v) => s + v, 0);
-  const totalPfand = transactions.reduce((s, t) => s + t.totalPfand, 0);
   const cashCount = transactions.filter((t) => t.paymentMethod === 'cash').length;
   const cardCount = transactions.filter((t) => t.paymentMethod === 'card').length;
   const cashTotal = transactions.filter((t) => t.paymentMethod === 'cash').reduce((s, t) => s + t.total, 0);
