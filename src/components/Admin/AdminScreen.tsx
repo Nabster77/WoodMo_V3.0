@@ -267,7 +267,7 @@ export function AdminScreen({ onResetAllData, onDeviceSetup, testMode = false, o
                   </button>
                 )}
                 {onToggleMode && (
-                  <button type="button" className={`${adminMenuItem} ${testMode ? 'gx-btn-ok' : 'gx-btn-test'}`} onClick={() => openAdminAction(onToggleMode)}>
+                  <button type="button" className={`${adminMenuItem} ${testMode ? 'gx-btn-ok' : 'gx-btn-yellow'}`} onClick={() => openAdminAction(onToggleMode)}>
                     {testMode ? <CheckCircle2 className="h-5 w-5 shrink-0" /> : <FlaskConical className="h-5 w-5 shrink-0" />}
                     {testMode ? 'Auf aktiven Modus wechseln' : 'Auf Testmodus wechseln'}
                   </button>
