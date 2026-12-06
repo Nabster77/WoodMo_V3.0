@@ -20,7 +20,7 @@ import { DynamicIcon, availableIconNames } from '@/components/DynamicIcon';
 import { importFileToDataURL, isSupported, ACCEPTED_TYPES } from '@/lib/imageImport';
 import { uploadArticleImage } from '@/lib/imageUpload';
 import { publicAssetUrl } from '@/lib/publicAssetUrl';
-import { Plus, Edit3, Trash2, X, Save, Tag, Package, Upload, Loader2, RotateCcw, Wine, Recycle, MonitorDot, Settings, FileDown, Printer, MapPin, TrendingUp, Euro, Receipt as ReceiptIcon, Clock, Check, Info, ChevronDown, FileText, FlaskConical, CheckCircle2, Download, FileUp, ShieldCheck, AlertTriangle, Wrench, QrCode as QrIcon } from 'lucide-react';
+import { Plus, Edit3, Trash2, X, Save, Tag, Package, Upload, Loader2, RotateCcw, Wine, Recycle, MonitorDot, Settings, FileDown, Printer, MapPin, TrendingUp, Euro, Receipt as ReceiptIcon, Check, Info, ChevronDown, FileText, FlaskConical, CheckCircle2, Download, FileUp, ShieldCheck, AlertTriangle, Wrench, QrCode as QrIcon } from 'lucide-react';
 import { mobileLink } from '@/lib/mobileApi';
 import { QrCode } from '@/components/QrCode';
 import { SHOT_CATEGORY_ID } from '@/lib/shotCatalog';
@@ -322,7 +322,7 @@ export function AdminScreen({ onResetAllData, onDeviceSetup, testMode = false, o
         </div>
       )}
       <div className="flex-1 overflow-y-auto">
-        {tab === 'sessions' ? <LiveSessionOverview transactions={overviewTransactions} cashSessions={props.cashSessions} stornos={props.stornos} categories={props.categories} activeSession={props.activeSession} selectedLocation={props.selectedLocation} onSwitchLocation={props.onSwitchLocation} onOpenCash={props.onOpenCash} exportedByName={props.currentStaff?.name} />
+        {tab === 'sessions' ? <LiveSessionOverview transactions={overviewTransactions} staffUsers={props.staffUsers} cashSessions={props.cashSessions} stornos={props.stornos} categories={props.categories} activeSession={props.activeSession} selectedLocation={props.selectedLocation} onSwitchLocation={props.onSwitchLocation} onOpenCash={props.onOpenCash} exportedByName={props.currentStaff?.name} />
           : tab === 'categories' ? <CategoryManager {...props} />
             : tab === 'products' ? <ProductManager {...props} testMode={testMode} />
               : tab === 'shots' ? <ShotManager shots={props.shotOptions} onChange={props.onUpdateShotOptions} onDirtyChange={(dirty) => { setShotDraftDirty(dirty); onShotDraftDirtyChange?.(dirty); }} />
@@ -1031,7 +1031,7 @@ function ProductModal({ product, categories, pfandSettings, onSave, onClose }: {
 
 // ---- Live Session Overview ----
 
-function LiveSessionOverview({ transactions, cashSessions, stornos, categories, activeSession, selectedLocation, onSwitchLocation, onOpenCash, exportedByName }: {
+function LiveSessionOverview({ transactions, cashSessions, stornos, categories, activeSession, selectedLocation, onSwitchLocation, onOpenCash, exportedByName, staffUsers }: {
   transactions: Transaction[];
   stornos: StornoRecord[];
   cashSessions: CashSession[];
@@ -1041,6 +1041,7 @@ function LiveSessionOverview({ transactions, cashSessions, stornos, categories, 
   onSwitchLocation: (loc: Location) => void;
   onOpenCash?: () => void;
   exportedByName?: string;
+  staffUsers?: StaffUser[];
 }) {
   // 27.11.: Beim Öffnen immer das heutige Datum („letzter Umsatztag“ bleibt als Sprungziel).
   const [selectedDate, setSelectedDate] = useState<string>(() => formatDateISO(Date.now()));
@@ -1216,6 +1217,7 @@ function LiveSessionOverview({ transactions, cashSessions, stornos, categories, 
           categories={categories}
           transactions={locationData.find((d) => d.loc === infoLocation)?.txToday ?? []}
           parts={locationData.find((d) => d.loc === infoLocation)?.day.parts ?? []}
+          staffUsers={staffUsers ?? []}
           onClose={() => setInfoLocation(null)}
         />
       )}
@@ -1261,7 +1263,6 @@ function LocationSessionCard({ loc, session, sessionCount, total, count, totalTa
     return reportsAsc ? nx - ny : ny - nx;
   });
   const finalized = !!session?.dailyCloseFinalizedAt;
-  const [salesOpen, setSalesOpen] = useState(false);
   const isClosed = !!session?.closed;
   const statusLabel = isClosed ? 'ABGESCHLOSSEN' : isHistoric ? (session ? 'OFFEN' : 'KEINE KASSE') : session ? 'OFFEN' : 'GESPERRT';
   const statusClass = isClosed
@@ -1388,33 +1389,9 @@ function LocationSessionCard({ loc, session, sessionCount, total, count, totalTa
           </div>
         </div>
 
-        {/* Verkäufe: einklappbar (24.11.) */}
-        <div className="mb-3">
-          <button type="button" onClick={() => setSalesOpen((v) => !v)} disabled={txToday.length === 0} aria-expanded={salesOpen}
-            className="flex min-h-10 items-center gap-1.5 rounded-lg px-1 text-sm text-gray-600 disabled:cursor-default dark:text-gray-400">
-            <ReceiptIcon className="h-4 w-4" /> Verkäufe: <span className="font-bold">{count}</span>
-            {txToday.length > 0 && <ChevronDown className={`h-4 w-4 transition-transform ${salesOpen ? 'rotate-180' : ''}`} />}
-          </button>
-          {salesOpen && txToday.length > 0 && (
-            <div className="mt-1 max-h-40 overflow-y-auto rounded-xl border border-gray-100 dark:border-gray-700">
-              {[...txToday].sort((a, b) => b.timestamp - a.timestamp).map((tx) => (
-                <div key={tx.id} className="flex items-center justify-between border-b border-gray-50 px-3 py-1.5 text-xs last:border-0 dark:border-gray-700/50">
-                  <div className="flex items-center gap-2 text-gray-500 dark:text-gray-400">
-                    <Clock className="h-3 w-3" />
-                    {formatTime(tx.timestamp)}
-                    <span className="rounded px-1.5 py-0.5 font-medium text-gray-400 dark:text-gray-500">{tx.items.length} Art.</span>
-                    {tx.total < 0 && tx.items.every((i) => i.isPfandRetoure) && <span className="rounded px-1.5 py-0.5 text-[10px] font-bold text-red-600 dark:text-red-400">RETOURE</span>}
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${tx.paymentMethod === 'cash' ? 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400' : 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400'}`}>
-                      {tx.paymentMethod === 'cash' ? 'BAR' : 'KARTE'}
-                    </span>
-                    <span className={`font-bold ${amountColor(tx.total, 'text-gray-900 dark:text-gray-100')}`}>{formatCurrency(tx.total)}</span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
+        {/* 5.12.: Nur die Anzahl; die einzelnen Verkäufe stehen im Info-Fenster. */}
+        <div className="mb-3 flex min-h-10 items-center gap-1.5 px-1 text-sm text-gray-600 dark:text-gray-400">
+          <ReceiptIcon className="h-4 w-4" /> Verkäufe: <span className="font-bold">{count}</span>
         </div>
 
         {/* Eine Zeile: Info links, PDF-Export und Drucken rechts (24.11.) */}
@@ -1450,12 +1427,13 @@ function LocationSessionCard({ loc, session, sessionCount, total, count, totalTa
 
 const RED_TEXT = 'text-red-600 dark:text-red-400';
 
-function DayInfoDialog({ location, date, categories, transactions, parts, onClose }: {
+function DayInfoDialog({ location, date, categories, transactions, parts, staffUsers = [], onClose }: {
   location: Location;
   date: string;
   categories: Category[];
   transactions: Transaction[];
   parts: DaySessionPart[];
+  staffUsers?: StaffUser[];
   onClose: () => void;
 }) {
   const dateLabel = new Date(date + 'T00:00:00').toLocaleDateString('de-DE', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' });
@@ -1508,7 +1486,7 @@ function DayInfoDialog({ location, date, categories, transactions, parts, onClos
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={onClose}>
-      <div className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-3xl bg-white shadow-2xl dark:bg-gray-800" onClick={(e) => e.stopPropagation()}>
+      <div className="max-h-[90vh] w-full max-w-5xl overflow-y-auto rounded-3xl bg-white shadow-2xl dark:bg-gray-800" onClick={(e) => e.stopPropagation()}>
         {/* Header */}
         <div className="sticky top-0 z-10 flex items-center justify-between border-b border-gray-200 bg-white px-5 py-4 dark:border-gray-700 dark:bg-gray-800">
           <div className="flex items-center gap-3">
@@ -1586,6 +1564,50 @@ function DayInfoDialog({ location, date, categories, transactions, parts, onClos
                 </div>
               )}
 
+              {/* 5.12.: Bereiche im großen Fenster nebeneinander. */}
+              <div className="grid gap-x-4 gap-y-2 lg:grid-cols-2 lg:items-start">
+              {/* Transactions list */}
+              {transactions.length > 0 && (
+                <details className="group" open>
+                  <summary className="flex min-h-10 cursor-pointer list-none items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-gray-400 [&::-webkit-details-marker]:hidden"><ChevronDown className="h-4 w-4 transition-transform group-open:rotate-180" /> Verkäufe ({transactions.length})</summary>
+                  <div className="max-h-[11rem] overflow-y-auto rounded-xl border border-gray-100 dark:border-gray-700">
+                    {[...transactions].sort((a, b) => b.timestamp - a.timestamp).map((tx) => (
+                      <SaleRow key={tx.id} tx={tx} />
+                    ))}
+                  </div>
+                </details>
+              )}
+
+              {/* Product breakdown */}
+              {productAgg.length > 0 && (
+                <details className="group">
+                  <summary className="flex min-h-10 cursor-pointer list-none items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-gray-400 [&::-webkit-details-marker]:hidden"><ChevronDown className="h-4 w-4 transition-transform group-open:rotate-180" /> Artikel-Detail</summary>
+                  <div className="max-h-[11rem] overflow-y-auto overflow-x-auto rounded-xl border border-gray-100 dark:border-gray-700">
+                    <table className="w-full text-sm">
+                      <thead className="sticky top-0 bg-gray-50 text-xs uppercase tracking-wide text-gray-400 dark:bg-gray-900/40">
+                        <tr>
+                          <th className="px-3 py-2 text-left font-semibold">Artikel</th>
+                          <th className="px-3 py-2 text-right font-semibold">Anz.</th>
+                          <th className="px-3 py-2 text-right font-semibold">Brutto</th>
+                          <th className="px-3 py-2 text-right font-semibold">MwSt</th>
+                          <th className="px-3 py-2 text-right font-semibold">Pfand</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {productAgg.map((p) => (
+                          <tr key={p.id} className="border-t border-gray-50 dark:border-gray-700/50">
+                            <td className="px-3 py-2 font-medium text-gray-900 dark:text-gray-100">{p.name}</td>
+                            <td className="px-3 py-2 text-right text-gray-600 dark:text-gray-400">{p.qty}</td>
+                            <td className="px-3 py-2 text-right font-bold text-gray-900 dark:text-gray-100">{formatCurrency(p.gross)}</td>
+                            <td className="px-3 py-2 text-right text-gray-500 dark:text-gray-400">{formatCurrency(p.tax)}</td>
+                            <td className="px-3 py-2 text-right text-green-600 dark:text-green-400">{formatCurrency(p.pfand)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </details>
+              )}
               {/* 24.11.: Kassensitzungen einklappbar, damit das Fenster kleiner bleibt. */}
               {parts.length > 0 && (
                 <details className="group">
@@ -1603,6 +1625,14 @@ function DayInfoDialog({ location, date, categories, transactions, parts, onClos
                       {parts.length > 1 ? `Kassensitzung ${index + 1} von ${parts.length}` : 'Kassensitzung'}
                       {session.dailyCloseReceiptNumber ? ` · ${formatDailyCloseReceiptNumber(session.dailyCloseReceiptNumber, session.dailyCloseReceiptLocation ?? session.location, session.dailyCloseFinalizedAt ?? session.closedAt ?? session.openedAt, session.dailyCloseReceiptYear) ?? session.dailyCloseReceiptNumber}` : ''}
                       {` · geöffnet ${formatTime(session.openedAt)}`}
+                      {(() => {
+                        // 5.12.: Aktueller Mitarbeiter an der offenen Kasse. Ein Verwaltungs-Login (Administrator) zählt nur, wenn kein anderer Mitarbeiter angemeldet ist.
+                        if (session.closed || !session.staffLoginIntervals?.length) return '';
+                        const open = [...session.staffLoginIntervals].filter((iv) => iv.logoutAt === undefined).sort((a, b) => b.loginAt - a.loginAt);
+                        const isAdmin = (id: string) => staffUsers.find((u) => u.id === id)?.role === 'administrator';
+                        const current = open.find((iv) => !isAdmin(iv.staffId)) ?? open[0];
+                        return ` · ${current ? current.staffName : 'abgemeldet'}`;
+                      })()}
                       {parts.length > 1 ? ` · ${sessionTx.length} Verkäufe` : ''}
                     </p>
                     <div className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
@@ -1633,7 +1663,6 @@ function DayInfoDialog({ location, date, categories, transactions, parts, onClos
                   {session.corrections.length > 0 && (
                     <section className="rounded-2xl border border-amber-200 bg-amber-50 p-3 dark:border-amber-800 dark:bg-amber-900/10">
                       <h3 className="text-sm font-bold text-amber-900 dark:text-amber-200">Anfangsbestandskorrekturen</h3>
-                      <p className="mt-1 text-xs text-gray-600 dark:text-gray-300">Bereits im angezeigten Anfangsbestand enthalten; wird nicht erneut abgezogen oder addiert.</p>
                       <div className="mt-2 space-y-2">
                         {[...session.corrections].sort((a, b) => b.timestamp - a.timestamp).map((correction) => {
                           const difference = Math.round((correction.newAmount - correction.oldAmount) * 100) / 100;
@@ -1681,48 +1710,7 @@ function DayInfoDialog({ location, date, categories, transactions, parts, onClos
                 </details>
               )}
 
-              {/* Product breakdown */}
-              {productAgg.length > 0 && (
-                <details className="group">
-                  <summary className="flex min-h-10 cursor-pointer list-none items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-gray-400 [&::-webkit-details-marker]:hidden"><ChevronDown className="h-4 w-4 transition-transform group-open:rotate-180" /> Artikel-Detail</summary>
-                  <div className="max-h-64 overflow-y-auto overflow-x-auto rounded-xl border border-gray-100 dark:border-gray-700">
-                    <table className="w-full text-sm">
-                      <thead className="sticky top-0 bg-gray-50 text-xs uppercase tracking-wide text-gray-400 dark:bg-gray-900/40">
-                        <tr>
-                          <th className="px-3 py-2 text-left font-semibold">Artikel</th>
-                          <th className="px-3 py-2 text-right font-semibold">Anz.</th>
-                          <th className="px-3 py-2 text-right font-semibold">Brutto</th>
-                          <th className="px-3 py-2 text-right font-semibold">MwSt</th>
-                          <th className="px-3 py-2 text-right font-semibold">Pfand</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {productAgg.map((p) => (
-                          <tr key={p.id} className="border-t border-gray-50 dark:border-gray-700/50">
-                            <td className="px-3 py-2 font-medium text-gray-900 dark:text-gray-100">{p.name}</td>
-                            <td className="px-3 py-2 text-right text-gray-600 dark:text-gray-400">{p.qty}</td>
-                            <td className="px-3 py-2 text-right font-bold text-gray-900 dark:text-gray-100">{formatCurrency(p.gross)}</td>
-                            <td className="px-3 py-2 text-right text-gray-500 dark:text-gray-400">{formatCurrency(p.tax)}</td>
-                            <td className="px-3 py-2 text-right text-green-600 dark:text-green-400">{formatCurrency(p.pfand)}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </details>
-              )}
-
-              {/* Transactions list */}
-              {transactions.length > 0 && (
-                <details className="group">
-                  <summary className="flex min-h-10 cursor-pointer list-none items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-gray-400 [&::-webkit-details-marker]:hidden"><ChevronDown className="h-4 w-4 transition-transform group-open:rotate-180" /> Verkäufe ({transactions.length})</summary>
-                  <div className="max-h-48 overflow-y-auto rounded-xl border border-gray-100 dark:border-gray-700">
-                    {[...transactions].sort((a, b) => b.timestamp - a.timestamp).map((tx) => (
-                      <SaleRow key={tx.id} tx={tx} />
-                    ))}
-                  </div>
-                </details>
-              )}
+              </div>
             </>
           )}
         </div>
@@ -1734,6 +1722,9 @@ function DayInfoDialog({ location, date, categories, transactions, parts, onClos
 // Verkaufszeile mit aufklappbaren Bon-Details (25.11.): zeigt, wie sich der Betrag zusammensetzt.
 function SaleRow({ tx }: { tx: Transaction }) {
   const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  // 5.12.: Aufgeklappter Bon wird in der Liste sichtbar gescrollt; das Fenster selbst bleibt gleich groß.
+  useEffect(() => { if (open) rootRef.current?.scrollIntoView({ block: 'nearest' }); }, [open]);
   const goods = tx.items.filter((i) => !i.isPfandRetoure);
   const retoures = tx.items.filter((i) => i.isPfandRetoure);
   const retoureQty = retoures.reduce((sum, i) => sum + i.quantity, 0);
@@ -1743,7 +1734,7 @@ function SaleRow({ tx }: { tx: Transaction }) {
   const pfandBack = retoures.reduce((sum, i) => sum + Math.abs(i.pfand || 0), 0);
   const money = (v: number) => formatCurrency(Math.round(v * 100) / 100);
   return (
-    <div className="border-b border-gray-50 text-xs last:border-0 dark:border-gray-700/50">
+    <div ref={rootRef} className="border-b border-gray-50 text-xs last:border-0 dark:border-gray-700/50">
       <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} className="flex min-h-9 w-full items-center justify-between gap-2 px-3 py-1.5 text-left">
         <div className="flex min-w-0 items-center gap-2 text-gray-500 dark:text-gray-400">
           <ChevronDown className={`h-3 w-3 shrink-0 transition-transform ${open ? 'rotate-180' : ''}`} />

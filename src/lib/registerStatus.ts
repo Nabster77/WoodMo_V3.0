@@ -1,4 +1,5 @@
 import type { CashSession, Location } from '@/types';
+import { supabase } from '@/lib/supabaseClient';
 import { fetchLatestBookingReset } from '@/lib/bookingReset';
 import { fetchRegisterSessions } from '@/lib/cloudPull';
 import { formatDailyCloseReceiptNumber } from '@/lib/dailyCloseReceipt';
@@ -51,6 +52,8 @@ export async function checkRegistersClosedInCloud(): Promise<RegisterStatus> {
   try {
     // 29.11.: Zeitlimit, damit „Wird geprüft …“ nie endlos stehen bleibt.
     const work = (async () => {
+      // 4.12.: Ohne gültige Cloud-Anmeldung nicht anonym abfragen (gäbe 401); gilt wie bisher als „nicht bereit“.
+      if (supabase && !(await supabase.auth.getSession()).data.session) throw new Error('noch keine Cloud-Anmeldung');
       const latest = await fetchLatestBookingReset();
       // 1.12.: nur Statusfelder laden (früher alle Kassen mit Tagesabschluss-Schnappschuss, ca. 5 MB je Prüfung).
       return summarizeRegisters(await fetchRegisterSessions(latest?.generation ?? 0));
