@@ -1217,6 +1217,7 @@ function LiveSessionOverview({ transactions, cashSessions, stornos, categories, 
           categories={categories}
           transactions={locationData.find((d) => d.loc === infoLocation)?.txToday ?? []}
           parts={locationData.find((d) => d.loc === infoLocation)?.day.parts ?? []}
+          stornos={stornos}
           staffUsers={staffUsers ?? []}
           onClose={() => setInfoLocation(null)}
         />
@@ -1427,29 +1428,46 @@ function LocationSessionCard({ loc, session, sessionCount, total, count, totalTa
 
 const RED_TEXT = 'text-red-600 dark:text-red-400';
 
-function DayInfoDialog({ location, date, categories, transactions, parts, staffUsers = [], onClose }: {
+function DayInfoDialog({ location, date, categories, transactions, parts, stornos = [], staffUsers = [], onClose }: {
   location: Location;
   date: string;
   categories: Category[];
   transactions: Transaction[];
   parts: DaySessionPart[];
+  stornos?: StornoRecord[];
   staffUsers?: StaffUser[];
   onClose: () => void;
 }) {
   const dateLabel = new Date(date + 'T00:00:00').toLocaleDateString('de-DE', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' });
+  // 6.12.: Stornos des Tages korrigieren Barumsatz bzw. Kartenzahlungen (Bar-Storno mindert die Kasse, Karten-Storno die Kartenzahlungen).
+  const partIds = new Set(parts.map((p) => p.session.id));
+  const dayStornos = stornos.filter((st) => partIds.has(st.cashSessionId));
+  const stornoCash = dayStornos.reduce((s, st) => s + st.cashEffect, 0);
+  const stornoCard = dayStornos.reduce((s, st) => s + st.cardEffect, 0);
   const taxByRateMap = mergeTaxByRate(transactions);
+  for (const st of dayStornos) {
+    for (const [rate, value] of Object.entries(st.originalSnapshot.taxByRate ?? {})) {
+      taxByRateMap.set(Number(rate), (taxByRateMap.get(Number(rate)) ?? 0) - value);
+    }
+  }
   const rateKeys = sortedRateKeys(taxByRateMap);
-  const totalNet = transactions.reduce((s, t) => s + transactionNet(t), 0);
+  const totalNet = transactions.reduce((s, t) => s + transactionNet(t), 0) - dayStornos.reduce((s, st) => s + transactionNet(st.originalSnapshot), 0);
   const totalTax = [...taxByRateMap.values()].reduce((s, v) => s + v, 0);
   const cashCount = transactions.filter((t) => t.paymentMethod === 'cash').length;
   const cardCount = transactions.filter((t) => t.paymentMethod === 'card').length;
-  const cashTotal = transactions.filter((t) => t.paymentMethod === 'cash').reduce((s, t) => s + t.total, 0);
-  const cardTotal = transactions.filter((t) => t.paymentMethod === 'card').reduce((s, t) => s + t.total, 0);
+  const cashTotal = transactions.filter((t) => t.paymentMethod === 'cash').reduce((s, t) => s + t.total, 0) + stornoCash;
+  const cardTotal = transactions.filter((t) => t.paymentMethod === 'card').reduce((s, t) => s + t.total, 0) + stornoCard;
   const pfandStats = computeJournalStats(transactions);
   const latestPart = parts[parts.length - 1] ?? null;
   const drawerClosed = !!latestPart && (latestPart.session.closed || !!latestPart.session.dailyCloseFinalizedAt);
-  // Rest zum Kassenbestand außer Anfangsbestand und Barumsatz (Einlagen, Entnahmen, Korrekturen, Bar-Stornos).
-  const otherCash = latestPart ? Math.round((latestPart.cashBalance - latestPart.session.openingBalance - cashTotal) * 100) / 100 : 0;
+  // Kassenbestand je Zeile: Anfangsbestand + Barumsatz (nach Storno) + Einlagen − Entnahmen (+ Rest: Korrekturen).
+  const partCash = latestPart
+    ? latestPart.transactions.filter((t) => t.paymentMethod === 'cash').reduce((s, t) => s + t.total, 0)
+      + dayStornos.filter((st) => st.cashSessionId === latestPart.session.id).reduce((s, st) => s + st.cashEffect, 0)
+    : 0;
+  const einlagen = latestPart ? latestPart.session.entries.filter((e) => e.type === 'deposit').reduce((s, e) => s + e.amount, 0) : 0;
+  const entnahmen = latestPart ? latestPart.session.entries.filter((e) => e.type !== 'deposit').reduce((s, e) => s + e.amount, 0) : 0;
+  const otherCash = latestPart ? Math.round((latestPart.cashBalance - latestPart.session.openingBalance - partCash - einlagen + entnahmen) * 100) / 100 : 0;
 
   // Aggregate by product
   const productAgg = useMemo(() => {
@@ -1535,7 +1553,7 @@ function DayInfoDialog({ location, date, categories, transactions, parts, staffU
                     <span className="flex items-center gap-1.5 text-sm font-medium text-gray-600 dark:text-gray-300"><Euro className="h-4 w-4 text-green-600" /> Barumsatz Kasse gesamt</span>
                     <span className="text-sm font-bold text-gray-900 dark:text-gray-100">{formatCurrency(cashTotal)}</span>
                   </div>
-                  <p className="text-xs text-gray-400">{cashCount} {cashCount === 1 ? 'Barzahlung' : 'Barzahlungen'}</p>
+                  <p className="text-xs text-gray-400">{cashCount} {cashCount === 1 ? 'Barzahlung' : 'Barzahlungen'}{stornoCash < -0.004 ? ` · nach Storno −${formatCurrency(-stornoCash)}` : ''}</p>
                   {latestPart && (
                     <div className="mt-2 border-t border-gray-200 pt-2 dark:border-gray-700">
                       <div className="flex items-center justify-between gap-2">
@@ -1543,8 +1561,10 @@ function DayInfoDialog({ location, date, categories, transactions, parts, staffU
                         <span className="text-sm font-bold text-green-700 dark:text-green-300">{formatCurrency(latestPart.cashBalance)}</span>
                       </div>
                       <p className="mt-0.5 text-[11px] text-gray-400">
-                        Anfangsbestand {formatCurrency(latestPart.session.openingBalance)} + Barumsatz {formatCurrency(cashTotal)}
-                        {Math.abs(otherCash) > 0.004 ? ` ${otherCash < 0 ? '−' : '+'} Einlagen/Entnahmen/Storno ${formatCurrency(Math.abs(otherCash))}` : ''}
+                        Anfangsbestand {formatCurrency(latestPart.session.openingBalance)} + Barumsatz {formatCurrency(partCash)}
+                        {einlagen > 0.004 ? ` + Einlagen ${formatCurrency(einlagen)}` : ''}
+                        {entnahmen > 0.004 ? ` − Entnahmen ${formatCurrency(entnahmen)}` : ''}
+                        {Math.abs(otherCash) > 0.004 ? ` ${otherCash < 0 ? '−' : '+'} Korrektur ${formatCurrency(Math.abs(otherCash))}` : ''}
                       </p>
                     </div>
                   )}
@@ -1554,7 +1574,7 @@ function DayInfoDialog({ location, date, categories, transactions, parts, staffU
                     <span className="flex items-center gap-1.5 text-sm font-medium text-gray-600 dark:text-gray-300"><ReceiptIcon className="h-4 w-4 text-blue-600" /> Kartenzahlungen gesamt</span>
                     <span className="text-sm font-bold text-gray-900 dark:text-gray-100">{formatCurrency(cardTotal)}</span>
                   </div>
-                  <p className="text-xs text-gray-400">{cardCount} {cardCount === 1 ? 'Kartenzahlung' : 'Kartenzahlungen'}</p>
+                  <p className="text-xs text-gray-400">{cardCount} {cardCount === 1 ? 'Kartenzahlung' : 'Kartenzahlungen'}{stornoCard < -0.004 ? ` · nach Storno −${formatCurrency(-stornoCard)}` : ''}</p>
                 </div>
               </div>
 
