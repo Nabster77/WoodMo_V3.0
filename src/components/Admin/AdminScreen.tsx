@@ -1447,6 +1447,7 @@ function DayInfoDialog({ location, date, categories, transactions, parts, staffU
   const cardCount = transactions.filter((t) => t.paymentMethod === 'card').length;
   const cashTotal = transactions.filter((t) => t.paymentMethod === 'cash').reduce((s, t) => s + t.total, 0);
   const cardTotal = transactions.filter((t) => t.paymentMethod === 'card').reduce((s, t) => s + t.total, 0);
+  const pfandStats = computeJournalStats(transactions);
   const latestPart = parts[parts.length - 1] ?? null;
   const drawerClosed = !!latestPart && (latestPart.session.closed || !!latestPart.session.dailyCloseFinalizedAt);
 
@@ -1555,10 +1556,22 @@ function DayInfoDialog({ location, date, categories, transactions, parts, staffU
               </div>
               <div className="flex items-center justify-between gap-3 rounded-xl border-2 border-green-500/60 bg-green-50 px-3 py-2.5 dark:bg-green-900/20">
                 <div>
-                  <p className="text-sm font-bold text-green-800 dark:text-green-300">Gesamtumsatz (inkl. Pfand)</p>
+                  <p className="text-sm font-bold text-green-800 dark:text-green-300">Gesamtumsatz</p>
                   <p className="text-xs text-green-700/70 dark:text-green-400/70">Barumsatz Kasse {formatCurrency(cashTotal)} + Umsatz Karte {formatCurrency(cardTotal)}</p>
                 </div>
                 <p className="text-lg font-extrabold text-green-700 dark:text-green-300">{formatCurrency(cashTotal + cardTotal)}</p>
+              </div>
+
+              {/* Pfand getrennt: eingenommen und zurückgezahlt (je nach Zahlart schon in Bar/Karte enthalten) */}
+              <div className="grid grid-cols-2 gap-2">
+                <div className="flex items-center justify-between rounded-xl border border-gray-200 px-3 py-2 dark:border-gray-700">
+                  <span className="text-sm font-medium text-gray-600 dark:text-gray-300">Pfand eingenommen</span>
+                  <span className="text-sm font-bold text-teal-700 dark:text-teal-300">{formatCurrency(pfandStats.pfandCollected)}</span>
+                </div>
+                <div className="flex items-center justify-between rounded-xl border border-gray-200 px-3 py-2 dark:border-gray-700">
+                  <span className="text-sm font-medium text-gray-600 dark:text-gray-300">Pfand Retoure</span>
+                  <span className={`text-sm font-bold ${pfandStats.pfandReturned > 0 ? RED_TEXT : 'text-gray-900 dark:text-gray-100'}`}>{pfandStats.pfandReturned > 0 ? '-' : ''}{formatCurrency(pfandStats.pfandReturned)}</span>
+                </div>
               </div>
 
               {/* Tax breakdown */}

@@ -53,7 +53,7 @@ assert.match(cart, /onRemove/);
 const adminTagesinfo = readFileSync('src/components/Admin/AdminScreen.tsx','utf8');
 assert.match(adminTagesinfo, />Umsatz \(ohne Pfand\)</, 'Tagesinfo: Umsatz ohne Pfand klar benannt');
 assert.match(adminTagesinfo, />Pfand-Saldo</, 'Tagesinfo: Pfand als Saldo benannt');
-assert.match(adminTagesinfo, /Gesamtumsatz \(inkl\. Pfand\)[\s\S]{0,400}formatCurrency\(cashTotal \+ cardTotal\)/, 'Tagesinfo: Gesamtumsatz = Barumsatz Kasse + Umsatz Karte');
+assert.match(adminTagesinfo, /Gesamtumsatz[\s\S]{0,400}formatCurrency\(cashTotal \+ cardTotal\)/, 'Tagesinfo: Gesamtumsatz = Barumsatz Kasse + Umsatz Karte');
 const closeDialog = readFileSync('src/components/POS/DailyCloseDialog.tsx','utf8');
 assert.match(closeDialog, /Kassenbestand \(nur Bargeld\)[\s\S]{0,2200}label="= Erwarteter Kassenbestand"/, 'Abschluss: Kassenbestand nur aus Bargeld, von oben nach unten');
 assert.match(closeDialog, />Tagesumsatz<[\s\S]{0,1200}Karte kassiert inkl. Pfand/, 'Abschluss: Karte inkl. Pfand (= SumUp) klar ausgewiesen');
