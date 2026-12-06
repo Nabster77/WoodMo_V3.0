@@ -435,11 +435,16 @@ Deno.serve(async request => {
       const { data: stornoRows } = await db.from('pos_stornos').select('original_transaction_id, cash_effect_cents, gross_amount_cents')
         .eq('booking_generation', generation).eq('cash_session_id', row.id);
       const stornoIds = new Set((stornoRows ?? []).map(r => r.original_transaction_id));
-      let total = 0, goods = 0, pfand = 0, cash = 0, card = 0;
+      let total = 0, goods = 0, pfand = 0, cash = 0, card = 0, pfandIn = 0, pfandBack = 0;
       for (const t of txs) {
         const amount = Number(t.total ?? 0);
         total += amount; goods += Number(t.subtotal ?? 0); pfand += Number(t.totalPfand ?? 0);
         if (t.paymentMethod === 'card') card += amount; else cash += amount;
+        // 6.12.: Pfand eingenommen (Ware) und Pfand-Retoure (zurückgegeben) getrennt, wie in der Tagesinfo am Tablet.
+        for (const i of (Array.isArray(t.items) ? t.items as Array<Record<string, unknown>> : [])) {
+          const amountPfand = Number(i.pfand ?? 0);
+          if (i.isPfandRetoure) pfandBack += Math.abs(amountPfand); else if (amountPfand > 0) pfandIn += amountPfand;
+        }
       }
       const stornoGross = (stornoRows ?? []).reduce((sum, r) => sum + Number(r.gross_amount_cents ?? 0), 0) / 100;
       const stornoCash = (stornoRows ?? []).reduce((sum, r) => sum + Number(r.cash_effect_cents ?? 0), 0) / 100;
@@ -452,7 +457,7 @@ Deno.serve(async request => {
         closing_balance: isClosedRow ? round2(Number(s.closingBalance ?? 0) - Number(s.closingWithdrawalAmount ?? 0)) : null,
         session_id: row.id, location: row.location, opened_at: openedAt, opened_by: s.openedByName ?? null,
         opening_balance: Number(s.openingBalance ?? 0), logged_in: loggedIn,
-        receipts: txs.length, total: round2(total), goods: round2(goods), pfand: round2(pfand),
+        receipts: txs.length, total: round2(total), goods: round2(goods), pfand: round2(pfand), pfand_in: round2(pfandIn), pfand_back: round2(pfandBack),
         cash: round2(cash), card: round2(card), storno_gross: round2(stornoGross),
         cash_balance: isClosedRow ? round2(Number(s.closingBalance ?? 0) - Number(s.closingWithdrawalAmount ?? 0)) : dayRange ? null : round2(Number(s.openingBalance ?? 0) + cash + entrySum + stornoCash),
         last_receipt_at: txs[0] ? Number(txs[0].timestamp) : null,
