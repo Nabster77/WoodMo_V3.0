@@ -1114,12 +1114,23 @@ function LiveSessionOverview({ transactions, cashSessions, stornos, categories, 
         totalNet += transactionNet(t);
         totalPfand += t.totalPfand;
       }
+      // Stornos nehmen den ganzen Beleg zurück (Ware, Pfand, Steuer).
+      const dayIds = new Set(day.parts.map((p) => p.session.id));
+      const dayStornos = stornos.filter((st) => dayIds.has(st.cashSessionId));
+      for (const st of dayStornos) {
+        total -= st.originalSnapshot.subtotal;
+        totalNet -= transactionNet(st.originalSnapshot);
+        totalPfand -= st.originalSnapshot.totalPfand;
+        for (const [rate, value] of Object.entries(st.originalSnapshot.taxByRate ?? {})) taxByRateMap.set(Number(rate), (taxByRateMap.get(Number(rate)) ?? 0) - value);
+      }
       const totalTax = [...taxByRateMap.values()].reduce((s, v) => s + v, 0);
       const taxByRate: Record<number, number> = {};
       for (const [k, v] of taxByRateMap) taxByRate[k] = v;
       const cashBalance = day.latest?.cashBalance ?? 0;
       // Pfand getrennt: eingenommen (Bar+Karte) und ausgezahlte Retoure, aus den Buchungen.
-      const pfandStats = computeJournalStats(txToday);
+      const pfandRaw = computeJournalStats(txToday);
+      const pfandStorno = computeJournalStats(dayStornos.map((st) => st.originalSnapshot));
+      const pfandStats = { pfandCollected: pfandRaw.pfandCollected - pfandStorno.pfandCollected, pfandReturned: pfandRaw.pfandReturned - pfandStorno.pfandReturned };
       // Endgültige Tagesabschlüsse dieses Tages (jede TA-Nummer einzeln erreichbar).
       // 24.11.: Abschluss gehört zum Tag der endgültigen Buchung (nicht zum Eröffnungstag).
       const closes = day.parts.map((part) => part.session).filter((s) => !!s.dailyCloseFinalizedAt && !!s.dailyCloseReceiptNumber && formatDateISO(s.dailyCloseFinalizedAt) === selectedDate);
@@ -1457,7 +1468,10 @@ function DayInfoDialog({ location, date, categories, transactions, parts, storno
   const cardCount = transactions.filter((t) => t.paymentMethod === 'card').length;
   const cashTotal = transactions.filter((t) => t.paymentMethod === 'cash').reduce((s, t) => s + t.total, 0) + stornoCash;
   const cardTotal = transactions.filter((t) => t.paymentMethod === 'card').reduce((s, t) => s + t.total, 0) + stornoCard;
-  const pfandStats = computeJournalStats(transactions);
+  const pfandRaw = computeJournalStats(transactions);
+  const pfandStorno = computeJournalStats(dayStornos.map((st) => st.originalSnapshot));
+  // Storno nimmt den ganzen Beleg zurück, auch das Pfand.
+  const pfandStats = { pfandCollected: pfandRaw.pfandCollected - pfandStorno.pfandCollected, pfandReturned: pfandRaw.pfandReturned - pfandStorno.pfandReturned };
   const latestPart = parts[parts.length - 1] ?? null;
   const drawerClosed = !!latestPart && (latestPart.session.closed || !!latestPart.session.dailyCloseFinalizedAt);
   // Kassenbestand je Zeile: Anfangsbestand + Barumsatz (nach Storno) + Einlagen − Entnahmen (+ Rest: Korrekturen).

@@ -432,7 +432,7 @@ Deno.serve(async request => {
       const { data: txRows } = await txQuery.order('timestamp', { ascending: false }).limit(2000);
       const txs = (txRows ?? []).map(t => t.data as Record<string, unknown>)
         .filter(t => !t.cashSessionId || t.cashSessionId === row.id);
-      const { data: stornoRows } = await db.from('pos_stornos').select('original_transaction_id, cash_effect_cents, gross_amount_cents')
+      const { data: stornoRows } = await db.from('pos_stornos').select('original_transaction_id, cash_effect_cents, card_effect_cents, gross_amount_cents, original_receipt_snapshot')
         .eq('booking_generation', generation).eq('cash_session_id', row.id);
       const stornoIds = new Set((stornoRows ?? []).map(r => r.original_transaction_id));
       let total = 0, goods = 0, pfand = 0, cash = 0, card = 0, pfandIn = 0, pfandBack = 0;
@@ -446,8 +446,20 @@ Deno.serve(async request => {
           if (i.isPfandRetoure) pfandBack += Math.abs(amountPfand); else if (amountPfand > 0) pfandIn += amountPfand;
         }
       }
+      // 6.12.: Ein Storno nimmt den ganzen Beleg zurück (Bar/Karte, Ware, Pfand), wie in der Tagesinfo am Tablet.
+      for (const st of (stornoRows ?? [])) {
+        const snap = st.original_receipt_snapshot as Record<string, unknown> | null;
+        total += Number(st.cash_effect_cents ?? 0) / 100 + Number(st.card_effect_cents ?? 0) / 100;
+        cash += Number(st.cash_effect_cents ?? 0) / 100; card += Number(st.card_effect_cents ?? 0) / 100;
+        if (snap) {
+          goods -= Number(snap.subtotal ?? 0); pfand -= Number(snap.totalPfand ?? 0);
+          for (const i of (Array.isArray(snap.items) ? snap.items as Array<Record<string, unknown>> : [])) {
+            const amountPfand = Number(i.pfand ?? 0);
+            if (i.isPfandRetoure) pfandBack -= Math.abs(amountPfand); else if (amountPfand > 0) pfandIn -= amountPfand;
+          }
+        }
+      }
       const stornoGross = (stornoRows ?? []).reduce((sum, r) => sum + Number(r.gross_amount_cents ?? 0), 0) / 100;
-      const stornoCash = (stornoRows ?? []).reduce((sum, r) => sum + Number(r.cash_effect_cents ?? 0), 0) / 100;
       const entries = Array.isArray(s.entries) ? s.entries as Array<Record<string, unknown>> : [];
       const entrySum = entries.reduce((sum, e) => sum + (e.type === 'deposit' ? 1 : -1) * Number(e.amount ?? 0), 0);
       const intervals = Array.isArray(s.staffLoginIntervals) ? s.staffLoginIntervals as Array<Record<string, unknown>> : [];
@@ -459,7 +471,7 @@ Deno.serve(async request => {
         opening_balance: Number(s.openingBalance ?? 0), logged_in: loggedIn,
         receipts: txs.length, total: round2(total), goods: round2(goods), pfand: round2(pfand), pfand_in: round2(pfandIn), pfand_back: round2(pfandBack),
         cash: round2(cash), card: round2(card), storno_gross: round2(stornoGross),
-        cash_balance: isClosedRow ? round2(Number(s.closingBalance ?? 0) - Number(s.closingWithdrawalAmount ?? 0)) : dayRange ? null : round2(Number(s.openingBalance ?? 0) + cash + entrySum + stornoCash),
+        cash_balance: isClosedRow ? round2(Number(s.closingBalance ?? 0) - Number(s.closingWithdrawalAmount ?? 0)) : dayRange ? null : round2(Number(s.openingBalance ?? 0) + cash + entrySum),
         last_receipt_at: txs[0] ? Number(txs[0].timestamp) : null,
         recent: txs.slice(0, 40).map(t => ({
           id: t.id, at: Number(t.timestamp), total: Number(t.total ?? 0), payment: t.paymentMethod, employee: t.employeeName ?? null,
