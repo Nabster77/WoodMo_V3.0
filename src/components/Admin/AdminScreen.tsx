@@ -1513,7 +1513,7 @@ function DayInfoDialog({ location, date, categories, transactions, parts, staffU
               {/* Summary tiles */}
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                 <div className="rounded-xl bg-green-50 px-3 py-2.5 dark:bg-green-900/20">
-                  <p className="text-xs text-green-700/70 dark:text-green-400/70">Warenumsatz (ohne Pfand)</p>
+                  <p className="text-xs text-green-700/70 dark:text-green-400/70">Umsatz (ohne Pfand)</p>
                   <p className="text-base font-bold text-green-700 dark:text-green-400">{formatCurrency(total)}</p>
                 </div>
                 <div className="rounded-xl bg-blue-50 px-3 py-2.5 dark:bg-blue-900/20">
