@@ -85,3 +85,19 @@ assert.match(adminButtons, /onClick=\{onExport\}[\s\S]{0,600}PDF-Export/);
 assert.match(adminButtons, /onClick=\{onPrint\}[\s\S]{0,600}Drucken/);
 console.log('check-v3-day-overview (Journal-Datum, Vorwoche, Knöpfe): OK');
 
+
+// 7.12.: Kasse über Mitternacht: am Abschlusstag ohne eigene Belege keine Stornos abziehen, Barumsatz der Sitzung bleibt für die Bestandsrechnung.
+{
+  const adminSrc = readFileSync(new URL('../src/components/Admin/AdminScreen.tsx', import.meta.url), 'utf8');
+  assert.match(adminSrc, /txIds\.has\(st\.originalTransactionId\)/, 'Tagesinfo: nur Stornos zu Belegen der Tagesansicht');
+  assert.match(adminSrc, /dayTxIds\.has\(st\.originalTransactionId\)/, 'Kassen-Übersicht: nur Stornos zu Belegen der Tagesansicht');
+  const night = { id: 'N', location: 'Bregenz', date: '2026-12-05', openedAt: Date.parse('2026-12-05T21:00:00+01:00'), closedAt: Date.parse('2026-12-07T00:48:00+01:00'), closed: true, openingBalance: 100, entries: [], corrections: [], activities: [] };
+  const tx = (id, ts, total) => ({ id, location: 'Bregenz', timestamp: ts, total, subtotal: total, paymentMethod: 'cash', cashSessionId: 'N', items: [] });
+  const txs = [tx('t1', Date.parse('2026-12-06T12:00:00+01:00'), 50), tx('t2', Date.parse('2026-12-06T13:00:00+01:00'), 20)];
+  const st = [{ cashSessionId: 'N', cashEffect: -20, timestamp: Date.parse('2026-12-06T14:00:00+01:00') }];
+  const d7 = buildDayOverview([night], txs, '2026-12-07', 'Bregenz', st);
+  assert.equal(d7.parts[0].transactions.length, 0, 'Abschlusstag nach Mitternacht hat keine eigenen Belege');
+  assert.equal(d7.parts[0].cashSales, 50, 'Barumsatz der Sitzung 70 − Storno 20');
+  assert.equal(d7.parts[0].cashBalance, 150, 'Kassenbestand 100 + 70 − 20');
+}
+console.log('check-v3-day-overview (Mitternacht): OK');

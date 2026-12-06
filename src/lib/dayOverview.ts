@@ -12,6 +12,8 @@ export interface DaySessionPart {
   session: CashSession;
   transactions: Transaction[];
   cashBalance: number;
+  /** Bar-Umsatz der GANZEN Sitzung bis zum Tagesende (inkl. Bar-Stornos), auch wenn die Kasse über Mitternacht lief. */
+  cashSales: number;
 }
 
 export interface DayOverview {
@@ -41,6 +43,13 @@ export function sessionCashBalance(session: CashSession, sessionTx: readonly Tra
   return round2(session.openingBalance - laterCorrections + entries + sales + stornoCash);
 }
 
+/** Bar-Verkäufe plus Bar-Stornos einer Sitzung bis `before` (ohne Anfangsbestand, Einlagen, Entnahmen, Korrekturen). */
+export function sessionCashSales(session: CashSession, sessionTx: readonly Transaction[], before = Infinity, stornos: readonly StornoCashEffect[] = []): number {
+  const sales = sessionTx.filter((tx) => tx.paymentMethod === 'cash' && tx.timestamp < before).reduce((sum, tx) => sum + tx.total, 0);
+  const stornoCash = stornos.filter((storno) => storno.cashSessionId === session.id && storno.timestamp < before).reduce((sum, storno) => sum + storno.cashEffect, 0);
+  return round2(sales + stornoCash);
+}
+
 export function buildDayOverview(
   cashSessions: readonly CashSession[],
   transactions: readonly Transaction[],
@@ -65,7 +74,7 @@ export function buildDayOverview(
     const own = sessionTx.filter((tx) =>
       (running || (tx.timestamp >= start.getTime() && tx.timestamp < next.getTime())) && !seen.has(tx.id));
     for (const tx of own) seen.add(tx.id);
-    return { session, transactions: own, cashBalance: sessionCashBalance(session, sessionTx, next.getTime(), stornos) };
+    return { session, transactions: own, cashBalance: sessionCashBalance(session, sessionTx, next.getTime(), stornos), cashSales: sessionCashSales(session, sessionTx, next.getTime(), stornos) };
   });
   const all = parts.flatMap((part) => part.transactions).sort((a, b) => b.timestamp - a.timestamp);
   return { parts, latest: parts[parts.length - 1] ?? null, transactions: all };
