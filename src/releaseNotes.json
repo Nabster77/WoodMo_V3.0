@@ -1,12 +1,9 @@
 {
-  "version": "3.47.3",
-  "title": "WOODMO Update 3.47.3: Übersichtlichere Kassen-Übersicht",
+  "version": "3.47.5",
+  "title": "WOODMO Update 3.47.5: Tagesinfo mit Barumsatz, Kartenumsatz und Kassenbestand",
   "notes": [
-    "Kassen-Übersicht: Auf jeder Karte steht nur noch die Anzahl der Verkäufe. Die einzelnen Verkäufe stehen im Info-Fenster.",
-    "Das Info-Fenster ist größer; Kassensitzungen, Warengruppen, Artikel und Verkäufe stehen nebeneinander, die Verkäufe sind gleich aufgeklappt.",
-    "Info-Fenster zeigt, wer an der offenen Kasse angemeldet ist; ein aufgeklappter Bon bleibt in der Liste, das Fenster springt nicht. Startseite: Cloud-Anzeige größer, darunter „Kasse geöffnet“ bzw. „Kasse eröffnen“.",
-    "Der unverständliche Satz unter „Anfangsbestandskorrekturen“ entfällt. Die Zahlen bleiben unverändert.",
-    "Geräte fragen die Cloud beim Start erst ab, wenn die Anmeldung steht (weniger Fehlermeldungen im Server-Protokoll).",
-    "Nur Anzeige und Start: keine Änderung an Buchungen, Kassen oder Tagesabschlüssen."
+    "Tagesinfo: „Barumsatz Kasse“ und „Umsatz Karte“ stehen nebeneinander, zusammen ergeben sie den Gesamtumsatz.",
+    "Unter dem Barumsatz steht der vorläufige neue Kassenbestand vor dem Tagesabschluss (nach dem Abschluss: Kassenbestand nach Tagesabschluss).",
+    "Nur Anzeige: keine Änderung an Buchungen, Kassen oder Tagesabschlüssen."
   ]
 }

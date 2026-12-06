@@ -1447,6 +1447,8 @@ function DayInfoDialog({ location, date, categories, transactions, parts, staffU
   const cardCount = transactions.filter((t) => t.paymentMethod === 'card').length;
   const cashTotal = transactions.filter((t) => t.paymentMethod === 'cash').reduce((s, t) => s + t.total, 0);
   const cardTotal = transactions.filter((t) => t.paymentMethod === 'card').reduce((s, t) => s + t.total, 0);
+  const latestPart = parts[parts.length - 1] ?? null;
+  const drawerClosed = !!latestPart && (latestPart.session.closed || !!latestPart.session.dailyCloseFinalizedAt);
 
   // Aggregate by product
   const productAgg = useMemo(() => {
@@ -1511,7 +1513,7 @@ function DayInfoDialog({ location, date, categories, transactions, parts, staffU
               {/* Summary tiles */}
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                 <div className="rounded-xl bg-green-50 px-3 py-2.5 dark:bg-green-900/20">
-                  <p className="text-xs text-green-700/70 dark:text-green-400/70">Umsatz (ohne Pfand)</p>
+                  <p className="text-xs text-green-700/70 dark:text-green-400/70">Warenumsatz (ohne Pfand)</p>
                   <p className="text-base font-bold text-green-700 dark:text-green-400">{formatCurrency(total)}</p>
                 </div>
                 <div className="rounded-xl bg-blue-50 px-3 py-2.5 dark:bg-blue-900/20">
@@ -1528,25 +1530,35 @@ function DayInfoDialog({ location, date, categories, transactions, parts, staffU
                 </div>
               </div>
 
-              {/* Gesamt kassiert = Umsatz + Pfand-Saldo = Bar + Karte (zur schnellen Kontrolle) */}
+              {/* Bar + Karte = Gesamtumsatz; Kassenbestand nur aus Barzahlungen */}
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <div className="rounded-xl border border-gray-200 px-3 py-2 dark:border-gray-700">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="flex items-center gap-1.5 text-sm font-medium text-gray-600 dark:text-gray-300"><Euro className="h-4 w-4 text-green-600" /> Barumsatz Kasse</span>
+                    <span className="text-sm font-bold text-gray-900 dark:text-gray-100">{formatCurrency(cashTotal)}</span>
+                  </div>
+                  <p className="text-xs text-gray-400">{cashCount} {cashCount === 1 ? 'Barzahlung' : 'Barzahlungen'}</p>
+                  {latestPart && (
+                    <div className="mt-2 flex items-center justify-between gap-2 border-t border-gray-200 pt-2 dark:border-gray-700">
+                      <span className="text-xs font-medium text-gray-500 dark:text-gray-400">{drawerClosed ? 'Kassenbestand nach Tagesabschluss' : 'Vorläufiger neuer Kassenbestand vor Tagesabschluss'}</span>
+                      <span className="text-sm font-bold text-green-700 dark:text-green-300">{formatCurrency(latestPart.cashBalance)}</span>
+                    </div>
+                  )}
+                </div>
+                <div className="rounded-xl border border-gray-200 px-3 py-2 dark:border-gray-700">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="flex items-center gap-1.5 text-sm font-medium text-gray-600 dark:text-gray-300"><ReceiptIcon className="h-4 w-4 text-blue-600" /> Umsatz Karte</span>
+                    <span className="text-sm font-bold text-gray-900 dark:text-gray-100">{formatCurrency(cardTotal)}</span>
+                  </div>
+                  <p className="text-xs text-gray-400">{cardCount} {cardCount === 1 ? 'Kartenzahlung' : 'Kartenzahlungen'}</p>
+                </div>
+              </div>
               <div className="flex items-center justify-between gap-3 rounded-xl border-2 border-green-500/60 bg-green-50 px-3 py-2.5 dark:bg-green-900/20">
                 <div>
-                  <p className="text-sm font-bold text-green-800 dark:text-green-300">Gesamt kassiert (inkl. Pfand)</p>
-                  <p className="text-xs text-green-700/70 dark:text-green-400/70">Umsatz {formatCurrency(total)} + Pfand {formatCurrency(totalPfand)} = Bar + Karte</p>
+                  <p className="text-sm font-bold text-green-800 dark:text-green-300">Gesamtumsatz (inkl. Pfand)</p>
+                  <p className="text-xs text-green-700/70 dark:text-green-400/70">Barumsatz Kasse {formatCurrency(cashTotal)} + Umsatz Karte {formatCurrency(cardTotal)}</p>
                 </div>
                 <p className="text-lg font-extrabold text-green-700 dark:text-green-300">{formatCurrency(cashTotal + cardTotal)}</p>
-              </div>
-
-              {/* Payment breakdown */}
-              <div className="grid grid-cols-2 gap-2">
-                <div className="flex items-center justify-between rounded-xl border border-gray-200 px-3 py-2 dark:border-gray-700">
-                  <span className="flex items-center gap-1.5 text-sm font-medium text-gray-600 dark:text-gray-300"><Euro className="h-4 w-4 text-green-600" /> Bar</span>
-                  <span className="text-sm font-bold text-gray-900 dark:text-gray-100">{cashCount} {cashCount === 1 ? 'Barzahlung' : 'Barzahlungen'} · {formatCurrency(cashTotal)}</span>
-                </div>
-                <div className="flex items-center justify-between rounded-xl border border-gray-200 px-3 py-2 dark:border-gray-700">
-                  <span className="flex items-center gap-1.5 text-sm font-medium text-gray-600 dark:text-gray-300"><ReceiptIcon className="h-4 w-4 text-blue-600" /> Karte</span>
-                  <span className="text-sm font-bold text-gray-900 dark:text-gray-100">{cardCount} {cardCount === 1 ? 'Kartenzahlung' : 'Kartenzahlungen'} · {formatCurrency(cardTotal)}</span>
-                </div>
               </div>
 
               {/* Tax breakdown */}
