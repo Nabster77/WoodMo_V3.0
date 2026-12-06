@@ -1,12 +1,11 @@
 {
-  "version": "3.47.3",
-  "title": "WOODMO Update 3.47.3: Übersichtlichere Kassen-Übersicht",
+  "version": "3.47.5",
+  "title": "WOODMO Update 3.47.5: Tagesinfo, Pfand-Verrechnung bei Karte, „Später“ wirkt",
   "notes": [
-    "Kassen-Übersicht: Auf jeder Karte steht nur noch die Anzahl der Verkäufe. Die einzelnen Verkäufe stehen im Info-Fenster.",
-    "Das Info-Fenster ist größer; Kassensitzungen, Warengruppen, Artikel und Verkäufe stehen nebeneinander, die Verkäufe sind gleich aufgeklappt.",
-    "Info-Fenster zeigt, wer an der offenen Kasse angemeldet ist; ein aufgeklappter Bon bleibt in der Liste, das Fenster springt nicht. Startseite: Cloud-Anzeige größer, darunter „Kasse geöffnet“ bzw. „Kasse eröffnen“.",
-    "Der unverständliche Satz unter „Anfangsbestandskorrekturen“ entfällt. Die Zahlen bleiben unverändert.",
-    "Geräte fragen die Cloud beim Start erst ab, wenn die Anmeldung steht (weniger Fehlermeldungen im Server-Protokoll).",
-    "Nur Anzeige und Start: keine Änderung an Buchungen, Kassen oder Tagesabschlüssen."
+    "Tagesinfo: oben stehen Umsatz gesamt (Bar + Karte), Netto und MwSt. Darunter Barumsatz Kasse gesamt mit dem vorläufigen neuen Kassenbestand vor dem Tagesabschluss und Kartenzahlungen gesamt, dann Pfand eingenommen und Pfand Retoure.",
+    "Der Kassenbestand zeigt darunter die Rechnung: Anfangsbestand plus Barumsatz, bei Einlagen, Entnahmen oder Bar-Stornos zusätzlich deren Summe. Die Handy-Übersicht (Administrator) zeigt dieselben Felder.",
+    "Karte mit Pfand-Retoure: Zurückgegebene Becher werden mit Ware plus Pfand verrechnet. Beispiel: 1 Glühwein (4,50 €) + Pfand und 2 Becher zurück = Karte 1,50 €, keine Barauszahlung. Nur wenn die Rückgabe mehr als den Kaufbetrag ergibt (Bon 0 € oder Minus), bucht die Kasse bar und zahlt den Rest aus. Gilt auch für die Handykasse.",
+    "Update-Fenster: Nach „Später“ wird das Update an diesem Tag nicht mehr automatisch installiert (vorher konnte ein Hintergrund-Check es trotzdem starten).",
+    "Nur Anzeige: keine Änderung an Buchungen, Kassen oder Tagesabschlüssen."
   ]
 }

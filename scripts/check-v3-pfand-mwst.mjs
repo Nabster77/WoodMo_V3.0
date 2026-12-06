@@ -58,9 +58,9 @@ test('02 Bar mit Retoure: Pfand-Saldo −3 € → USt −0,50 €; Bon 1,20 €
   assert.equal(ret.pfandTaxRate, 20);
   assert.equal(cents(ret.pfandTax), -100);
 });
-test('03 Karte + Pfand (ab 22.11. verrechnet): Kartenbeleg Pfand-USt 0 €, Pfandausgabe für 3 Becher −1,50 €; DB-Felder bleiben 0', () => {
-  const [card, payout] = buildCheckoutTransactions({ items: [line(gluehwein, 2), retoure(15, 5)], location: 'Bregenz', paymentMethod: 'card', makeId });
-  assert.equal(cents(transactionPfandTax(card)), 0);
+test('03 Karte + Pfand (ab 6.12. mit Ware + Pfand verrechnet): Kartenbeleg Pfand-USt −0,50 €, Pfandausgabe für 3 Becher −1,50 €; DB-Felder bleiben 0', () => {
+  const [card, payout] = buildCheckoutTransactions({ items: [line(gluehwein, 1), retoure(15, 5)], location: 'Bregenz', paymentMethod: 'card', makeId });
+  assert.equal(cents(transactionPfandTax(card)), -50);
   assert.equal(cents(transactionPfandTax(payout)), -150);
   assert.equal(cents(payout.pfandNet), -750);
   assert.deepEqual(payout.taxByRate, {});

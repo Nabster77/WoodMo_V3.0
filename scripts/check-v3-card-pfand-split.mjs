@@ -32,6 +32,9 @@ const cardEffect = (txs) => txs.filter((t) => t.paymentMethod === 'card').reduce
 
 // Fall aus dem Screenshot 14.11.: 2× Glühwein Weiß + 5× Pfand-Retoure, Bregenz (20 %).
 const screenshot = [line(gluehwein, 2), retoure(15, 5)];
+// 6.12.2026: Verrechnungsrahmen = Ware + Pfand. Split Karte + Barauszahlung entsteht nur noch, wenn die Retoure
+// den Warenwert inkl. Pfand übersteigt (1 Glühwein 4,50 + 3 Pfand = 7,50; 5 Becher = 15; 2 Becher verrechnet, 3 bar).
+const splitCase = [line(gluehwein, 1), retoure(15, 5)];
 
 await test('01 Anzeige-Summen wie im Bezahldialog (Ware 9 €, Pfand 6 €, MwSt Ware 1,50 € − Pfand-Saldo 1,50 € = 0 €, Saldo 0 €)', () => {
   const t = checkoutTotals(screenshot, 'Bregenz');
@@ -46,8 +49,8 @@ await test('01 Anzeige-Summen wie im Bezahldialog (Ware 9 €, Pfand 6 €, MwSt
   assert.deepEqual(t.taxLines.map((l) => [l.rate, cents(l.tax)]), [[20, 0]]);
 });
 await test('02 Karte + Pfand-Retoure ergibt zwei Belege mit gemeinsamer paymentSplitId', () => {
-  assert.equal(isCardWithCashPfandPayout(screenshot, 'card'), true);
-  const txs = buildCheckoutTransactions({ items: screenshot, location: 'Bregenz', paymentMethod: 'card', now: 1794672964000, makeId });
+  assert.equal(isCardWithCashPfandPayout(splitCase, 'card'), true);
+  const txs = buildCheckoutTransactions({ items: splitCase, location: 'Bregenz', paymentMethod: 'card', now: 1794672964000, makeId });
   assert.equal(txs.length, 2);
   const [card, payout] = txs;
   assert.equal(card.paymentMethod, 'card');
@@ -58,18 +61,18 @@ await test('02 Karte + Pfand-Retoure ergibt zwei Belege mit gemeinsamer paymentS
   assert.notEqual(card.id, payout.id);
   assert.ok(payout.timestamp > card.timestamp, 'Pfandausgabe nach dem Kartenbeleg');
 });
-await test('03 Kartenbeleg: Ware 9 € + Pfand 6 € − 2 verrechnete Becher 6 € = 9 €, MwSt Ware 1,50 €', () => {
-  const [card] = buildCheckoutTransactions({ items: screenshot, location: 'Bregenz', paymentMethod: 'card', makeId });
+await test('03 Kartenbeleg: Ware 4,50 € + Pfand 3 € − 2 verrechnete Becher 6 € = 1,50 €, MwSt Ware 0,75 €', () => {
+  const [card] = buildCheckoutTransactions({ items: splitCase, location: 'Bregenz', paymentMethod: 'card', makeId });
   assert.equal(card.items.length, 2);
   assert.equal(card.items.filter((i) => i.isPfandRetoure)[0].quantity, 2);
-  assert.equal(cents(card.total), 900);
-  assert.equal(cents(card.subtotal), 900);
-  assert.equal(cents(card.totalPfand), 0, 'Pfand-Saldo auf der Karte 0');
-  assert.equal(cents(card.totalTax), 150);
-  assert.equal(cents(card.taxByRate[20]), 150);
+  assert.equal(cents(card.total), 150);
+  assert.equal(cents(card.subtotal), 450);
+  assert.equal(cents(card.totalPfand), -300, 'Pfand-Saldo auf der Karte: +3 € − 6 €');
+  assert.equal(cents(card.totalTax), 75);
+  assert.equal(cents(card.taxByRate[20]), 75);
 });
 await test('04 Pfandausgabe bar nur für 3 übrige Becher: −9 €, Ware-MwSt 0, Pfand-USt −1,50 €', () => {
-  const [, payout] = buildCheckoutTransactions({ items: screenshot, location: 'Bregenz', paymentMethod: 'card', makeId });
+  const [, payout] = buildCheckoutTransactions({ items: splitCase, location: 'Bregenz', paymentMethod: 'card', makeId });
   assert.equal(cents(payout.total), -900);
   assert.equal(cents(payout.totalPfand), -900);
   assert.equal(payout.subtotal, 0);
@@ -80,18 +83,18 @@ await test('04 Pfandausgabe bar nur für 3 übrige Becher: −9 €, Ware-MwSt 0
   assert.equal(cents(payout.pfandTaxByRate[20]), -150);
   assert.equal(cents(payout.pfandNet), -750);
 });
-await test('05 Kassenbestand sinkt nur um 9 €, Karte +9 €, Saldo unverändert 0 €', () => {
-  const txs = buildCheckoutTransactions({ items: screenshot, location: 'Bregenz', paymentMethod: 'card', makeId });
+await test('05 Kassenbestand sinkt nur um 9 €, Karte +1,50 €, Gesamtsaldo des Bons −7,50 €', () => {
+  const txs = buildCheckoutTransactions({ items: splitCase, location: 'Bregenz', paymentMethod: 'card', makeId });
   assert.equal(cents(cashEffect(txs)), -900);
-  assert.equal(cents(cardEffect(txs)), 900);
-  assert.equal(cents(txs.reduce((s, t) => s + t.total, 0)), 0);
-  assert.equal(cents(cardPfandCashPayout(screenshot)), 900, 'Anzeige „Pfand bar auszahlen“');
+  assert.equal(cents(cardEffect(txs)), 150);
+  assert.equal(cents(txs.reduce((s, t) => s + t.total, 0)), -750);
+  assert.equal(cents(cardPfandCashPayout(splitCase)), 900, 'Anzeige „Pfand bar auszahlen“');
 });
 await test('06 Retoure größer als Einkauf: Karte nie negativ, nur Rest bar ausgezahlt', () => {
   const items = [line(gluehwein, 1), retoure(15, 5)];
   const txs = buildCheckoutTransactions({ items, location: 'Bregenz', paymentMethod: 'card', makeId });
-  assert.equal(cents(cardEffect(txs)), 450);
-  assert.equal(cents(cashEffect(txs)), -1200);
+  assert.equal(cents(cardEffect(txs)), 150);
+  assert.equal(cents(cashEffect(txs)), -900);
   assert.ok(txs.every((t) => t.paymentMethod !== 'card' || t.total >= 0), 'keine negative Kartenbuchung');
 });
 await test('06b 1 Kaffee + 1 Becher zurück per Karte: nur Kaffeepreis, keine Barauszahlung', () => {
@@ -112,6 +115,22 @@ await test('06c 2 Kaffee per Karte ohne Rückgabe: Pfand mit Karte bezahlt, nich
   assert.equal(txs.length, 1);
   assert.equal(cents(cardEffect(txs)), 1400);
   assert.equal(cents(cashEffect(txs)), 0);
+});
+await test('06d 6.12.: 1 Wein + Pfand (7,50 €), 2 Becher zurück per Karte: Karte 1,50 €, KEINE Barauszahlung', () => {
+  const items = [line(gluehwein, 1), retoure(6, 2)];
+  assert.equal(isCardWithCashPfandPayout(items, 'card'), false);
+  const txs = buildCheckoutTransactions({ items, location: 'Bregenz', paymentMethod: 'card', makeId });
+  assert.equal(txs.length, 1);
+  assert.equal(txs[0].paymentMethod, 'card');
+  assert.equal(cents(txs[0].total), 150);
+  assert.equal(cents(cashEffect(txs)), 0, 'Karte berührt den Barumsatz nicht');
+  assert.equal(cents(checkoutTotals(items, 'Bregenz').total), 150);
+});
+await test('06e 6.12.: Bon genau 0 € (2 Wein + 5 Becher): Karte gesperrt, bar buchen', async () => {
+  const { checkoutBlockReason } = await import('../src/lib/checkoutTransactions.ts');
+  const items = [line(gluehwein, 2), retoure(15, 5)];
+  assert.match(checkoutBlockReason(items, 'Bregenz', 'card') ?? '', /keine Kartenzahlung/);
+  assert.equal(checkoutBlockReason(items, 'Bregenz', 'cash'), null);
 });
 await test('07 Unverändert: Karte ohne Retoure = ein Kartenbeleg', () => {
   const txs = buildCheckoutTransactions({ items: [line(gluehwein, 2)], location: 'Bregenz', paymentMethod: 'card', makeId });
@@ -166,7 +185,7 @@ try {
   }
   await test('11 Backup mit Karte + Pfandausgabe bar wird vollständig wiederhergestellt', async () => {
     const openedAt = 1794672000000;
-    const txs = buildCheckoutTransactions({ items: screenshot, location: 'Bregenz', paymentMethod: 'card', now: openedAt + 60000, makeId })
+    const txs = buildCheckoutTransactions({ items: splitCase, location: 'Bregenz', paymentMethod: 'card', now: openedAt + 60000, makeId })
       .map((t) => ({ ...t, cashSessionId: 'br-1', employeeId: '5bffe378-a2ec-4bf4-83aa-37d0145229f6', employeeName: 'SZ' }));
     const session = { id: 'br-1', location: 'Bregenz', date: '2026-11-14', openedAt, openingBalance: 100,
       closed: true, closedAt: openedAt + 120000, closingBalance: 91, entries: [], corrections: [],
@@ -178,9 +197,9 @@ try {
       [JSON.stringify(mapped), '2026-11-14T16:30:00Z']);
     const { rows } = await db.query(`SELECT data->>'paymentMethod' pm, (data->>'total')::numeric total
       FROM public.pos_transactions WHERE booking_generation=1 ORDER BY timestamp`);
-    assert.deepEqual(rows.map((r) => [r.pm, Number(r.total)]), [['card', 9], ['cash', -9]]);
+    assert.deepEqual(rows.map((r) => [r.pm, Number(r.total)]), [['card', 1.5], ['cash', -9]]);
   });
 } finally {
   await db.close();
 }
-console.log(`WOODMO V3 KARTE + PFAND VERRECHNET, REST BAR: ${passed}/13 BESTANDEN.`);
+console.log(`WOODMO V3 KARTE + PFAND VERRECHNET, REST BAR: ${passed}/15 BESTANDEN.`);

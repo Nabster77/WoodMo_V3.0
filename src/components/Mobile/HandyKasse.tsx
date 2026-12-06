@@ -103,15 +103,17 @@ export function HandyKasse({ pairing, ended, online, setOnline, onEnded, setBusy
   const total = round2(cart.reduce((sum, line) => { const u = unit(line); return sum + (u.price + u.pfand) * line.quantity; }, 0));
   const pfandTotal = round2(cart.reduce((sum, line) => sum + unit(line).pfand * line.quantity, 0));
   const count = cart.reduce((sum, line) => sum + line.quantity, 0);
-  // Pfand-Retoure im Bon: Bar = verrechnet; Karte = Becher zuerst mit dem Pfand der Ware verrechnet, Rest bar ausgezahlt (wie am Tablet).
+  // Pfand-Retoure im Bon: Bar = verrechnet; Karte = Becher zuerst mit Ware + Pfand verrechnet (Karte nie unter 0 €), Rest bar ausgezahlt (wie am Tablet, 6.12.).
   const unitPfand = pairing.pfand_amount;
   const retoureAmount = round2(retoure * unitPfand);
-  const coveredCups = unitPfand > 0 ? Math.min(retoure, Math.floor(Math.round(pfandTotal * 100) / Math.round(unitPfand * 100))) : 0;
+  const coveredCups = unitPfand > 0 ? Math.min(retoure, Math.floor(Math.round(total * 100) / Math.round(unitPfand * 100))) : 0;
   const cashPayout = round2((retoure - coveredCups) * unitPfand);
   const hasGoods = cart.length > 0;
   const filled = hasGoods || retoure > 0;
   const payAmount = payment === 'card' && hasGoods ? round2(total - coveredCups * unitPfand) : round2(total - retoureAmount);
-  const effectivePayment: 'cash' | 'card' | null = hasGoods ? payment : 'cash';
+  // 6.12.: Karte nur bei Bon über 0 € (Ware + Pfand − Retoure); bei 0 € oder Minus bar buchen.
+  const cardBlocked = hasGoods && retoure > 0 && round2(total - retoureAmount) <= 0.004;
+  const effectivePayment: 'cash' | 'card' | null = hasGoods ? (cardBlocked && payment === 'card' ? null : payment) : 'cash';
   useEffect(() => { onCartFilled(filled); }, [filled, onCartFilled]);
 
   function flash(text: string) { setNotice(text); window.setTimeout(() => setNotice((current) => current === text ? null : current), 1800); }
@@ -288,11 +290,12 @@ export function HandyKasse({ pairing, ended, online, setOnline, onEnded, setBusy
         {hasGoods && (
           <div className="mt-1.5 grid grid-cols-2 gap-1.5">
             {(['cash', 'card'] as const).map((method) => (
-              <button key={method} type="button" onClick={() => { setPayment(method); setGiven(null); }} disabled={ended}
+              <button key={method} type="button" onClick={() => { setPayment(method); setGiven(null); }} disabled={ended || (method === 'card' && cardBlocked)}
                 className={`gx-btn min-h-10 rounded-xl text-base font-extrabold ${payment === method ? 'gx-btn-ok' : ''}`}>{method === 'cash' ? 'Bar' : 'Karte'}</button>
             ))}
           </div>
         )}
+        {cardBlocked && <p className="gx-muted mt-1 text-xs font-bold">Bei 0 € oder Minusbetrag keine Kartenzahlung: bitte Bar.</p>}
         {hasGoods && payment === 'cash' && payAmount > 0 && (
           <div className="mt-1.5" role="group" aria-label="Gegeben">
             <p className="gx-muted text-xs font-bold">Gegeben</p>

@@ -125,7 +125,7 @@ export function CheckoutModal({ items, location, onComplete, onPaid, onCancel, c
                 <span className="text-xl">{formatCurrency(cashPayout)}</span>
               </div>
               <p className="mt-1 text-xs text-green-800 dark:text-green-200">
-                Zurückgegebene Becher sind mit dem Pfand der neuen Getränke verrechnet. Nur der Überschuss wird bar aus der Kasse ausgezahlt (eigener Beleg „Pfandausgabe“).
+                Zurückgegebene Becher sind mit Ware und Pfand der neuen Getränke verrechnet. Nur was darüber hinausgeht wird bar aus der Kasse ausgezahlt (eigener Beleg „Pfandausgabe“).
               </p>
             </div>
           )}

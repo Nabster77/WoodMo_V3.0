@@ -267,7 +267,7 @@ export function AdminScreen({ onResetAllData, onDeviceSetup, testMode = false, o
                   </button>
                 )}
                 {onToggleMode && (
-                  <button type="button" className={`${adminMenuItem} ${testMode ? 'gx-btn-ok' : 'gx-btn-test'}`} onClick={() => openAdminAction(onToggleMode)}>
+                  <button type="button" className={`${adminMenuItem} ${testMode ? 'gx-btn-ok' : 'gx-btn-yellow'}`} onClick={() => openAdminAction(onToggleMode)}>
                     {testMode ? <CheckCircle2 className="h-5 w-5 shrink-0" /> : <FlaskConical className="h-5 w-5 shrink-0" />}
                     {testMode ? 'Auf aktiven Modus wechseln' : 'Auf Testmodus wechseln'}
                   </button>
@@ -1114,12 +1114,23 @@ function LiveSessionOverview({ transactions, cashSessions, stornos, categories, 
         totalNet += transactionNet(t);
         totalPfand += t.totalPfand;
       }
+      // Stornos nehmen den ganzen Beleg zurück (Ware, Pfand, Steuer).
+      const dayIds = new Set(day.parts.map((p) => p.session.id));
+      const dayStornos = stornos.filter((st) => dayIds.has(st.cashSessionId));
+      for (const st of dayStornos) {
+        total -= st.originalSnapshot.subtotal;
+        totalNet -= transactionNet(st.originalSnapshot);
+        totalPfand -= st.originalSnapshot.totalPfand;
+        for (const [rate, value] of Object.entries(st.originalSnapshot.taxByRate ?? {})) taxByRateMap.set(Number(rate), (taxByRateMap.get(Number(rate)) ?? 0) - value);
+      }
       const totalTax = [...taxByRateMap.values()].reduce((s, v) => s + v, 0);
       const taxByRate: Record<number, number> = {};
       for (const [k, v] of taxByRateMap) taxByRate[k] = v;
       const cashBalance = day.latest?.cashBalance ?? 0;
       // Pfand getrennt: eingenommen (Bar+Karte) und ausgezahlte Retoure, aus den Buchungen.
-      const pfandStats = computeJournalStats(txToday);
+      const pfandRaw = computeJournalStats(txToday);
+      const pfandStorno = computeJournalStats(dayStornos.map((st) => st.originalSnapshot));
+      const pfandStats = { pfandCollected: pfandRaw.pfandCollected - pfandStorno.pfandCollected, pfandReturned: pfandRaw.pfandReturned - pfandStorno.pfandReturned };
       // Endgültige Tagesabschlüsse dieses Tages (jede TA-Nummer einzeln erreichbar).
       // 24.11.: Abschluss gehört zum Tag der endgültigen Buchung (nicht zum Eröffnungstag).
       const closes = day.parts.map((part) => part.session).filter((s) => !!s.dailyCloseFinalizedAt && !!s.dailyCloseReceiptNumber && formatDateISO(s.dailyCloseFinalizedAt) === selectedDate);
@@ -1217,6 +1228,7 @@ function LiveSessionOverview({ transactions, cashSessions, stornos, categories, 
           categories={categories}
           transactions={locationData.find((d) => d.loc === infoLocation)?.txToday ?? []}
           parts={locationData.find((d) => d.loc === infoLocation)?.day.parts ?? []}
+          stornos={stornos}
           staffUsers={staffUsers ?? []}
           onClose={() => setInfoLocation(null)}
         />
@@ -1365,7 +1377,7 @@ function LocationSessionCard({ loc, session, sessionCount, total, count, totalTa
           )}
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
             {([
-              ['Umsatz brutto (inkl. Pfand)', total + totalPfand],
+              ['Umsatz brutto', total + totalPfand],
               ['Pfand eingenommen', pfandCollected],
               ['Pfandretoure gesamt', pfandReturned === 0 ? 0 : -Math.abs(pfandReturned)],
             ] as const).map(([label, value]) => (
@@ -1427,26 +1439,49 @@ function LocationSessionCard({ loc, session, sessionCount, total, count, totalTa
 
 const RED_TEXT = 'text-red-600 dark:text-red-400';
 
-function DayInfoDialog({ location, date, categories, transactions, parts, staffUsers = [], onClose }: {
+function DayInfoDialog({ location, date, categories, transactions, parts, stornos = [], staffUsers = [], onClose }: {
   location: Location;
   date: string;
   categories: Category[];
   transactions: Transaction[];
   parts: DaySessionPart[];
+  stornos?: StornoRecord[];
   staffUsers?: StaffUser[];
   onClose: () => void;
 }) {
   const dateLabel = new Date(date + 'T00:00:00').toLocaleDateString('de-DE', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' });
+  // 6.12.: Stornos des Tages korrigieren Barumsatz bzw. Kartenzahlungen (Bar-Storno mindert die Kasse, Karten-Storno die Kartenzahlungen).
+  const partIds = new Set(parts.map((p) => p.session.id));
+  const dayStornos = stornos.filter((st) => partIds.has(st.cashSessionId));
+  const stornoCash = dayStornos.reduce((s, st) => s + st.cashEffect, 0);
+  const stornoCard = dayStornos.reduce((s, st) => s + st.cardEffect, 0);
   const taxByRateMap = mergeTaxByRate(transactions);
+  for (const st of dayStornos) {
+    for (const [rate, value] of Object.entries(st.originalSnapshot.taxByRate ?? {})) {
+      taxByRateMap.set(Number(rate), (taxByRateMap.get(Number(rate)) ?? 0) - value);
+    }
+  }
   const rateKeys = sortedRateKeys(taxByRateMap);
-  const total = transactions.reduce((s, t) => s + t.subtotal, 0);
-  const totalNet = transactions.reduce((s, t) => s + transactionNet(t), 0);
+  const totalNet = transactions.reduce((s, t) => s + transactionNet(t), 0) - dayStornos.reduce((s, st) => s + transactionNet(st.originalSnapshot), 0);
   const totalTax = [...taxByRateMap.values()].reduce((s, v) => s + v, 0);
-  const totalPfand = transactions.reduce((s, t) => s + t.totalPfand, 0);
   const cashCount = transactions.filter((t) => t.paymentMethod === 'cash').length;
   const cardCount = transactions.filter((t) => t.paymentMethod === 'card').length;
-  const cashTotal = transactions.filter((t) => t.paymentMethod === 'cash').reduce((s, t) => s + t.total, 0);
-  const cardTotal = transactions.filter((t) => t.paymentMethod === 'card').reduce((s, t) => s + t.total, 0);
+  const cashTotal = transactions.filter((t) => t.paymentMethod === 'cash').reduce((s, t) => s + t.total, 0) + stornoCash;
+  const cardTotal = transactions.filter((t) => t.paymentMethod === 'card').reduce((s, t) => s + t.total, 0) + stornoCard;
+  const pfandRaw = computeJournalStats(transactions);
+  const pfandStorno = computeJournalStats(dayStornos.map((st) => st.originalSnapshot));
+  // Storno nimmt den ganzen Beleg zurück, auch das Pfand.
+  const pfandStats = { pfandCollected: pfandRaw.pfandCollected - pfandStorno.pfandCollected, pfandReturned: pfandRaw.pfandReturned - pfandStorno.pfandReturned };
+  const latestPart = parts[parts.length - 1] ?? null;
+  const drawerClosed = !!latestPart && (latestPart.session.closed || !!latestPart.session.dailyCloseFinalizedAt);
+  // Kassenbestand je Zeile: Anfangsbestand + Barumsatz (nach Storno) + Einlagen − Entnahmen (+ Rest: Korrekturen).
+  const partCash = latestPart
+    ? latestPart.transactions.filter((t) => t.paymentMethod === 'cash').reduce((s, t) => s + t.total, 0)
+      + dayStornos.filter((st) => st.cashSessionId === latestPart.session.id).reduce((s, st) => s + st.cashEffect, 0)
+    : 0;
+  const einlagen = latestPart ? latestPart.session.entries.filter((e) => e.type === 'deposit').reduce((s, e) => s + e.amount, 0) : 0;
+  const entnahmen = latestPart ? latestPart.session.entries.filter((e) => e.type !== 'deposit').reduce((s, e) => s + e.amount, 0) : 0;
+  const otherCash = latestPart ? Math.round((latestPart.cashBalance - latestPart.session.openingBalance - partCash - einlagen + entnahmen) * 100) / 100 : 0;
 
   // Aggregate by product
   const productAgg = useMemo(() => {
@@ -1508,44 +1543,64 @@ function DayInfoDialog({ location, date, categories, transactions, parts, staffU
             <p className="py-8 text-center text-sm text-gray-400">Für diesen Tag liegen keine Daten vor.</p>
           ) : (
             <>
-              {/* Summary tiles */}
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              {/* Summary tiles: kompletter Umsatz (Bar + Karte, inkl. Pfand), Netto, MwSt */}
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                 <div className="rounded-xl bg-green-50 px-3 py-2.5 dark:bg-green-900/20">
-                  <p className="text-xs text-green-700/70 dark:text-green-400/70">Umsatz (ohne Pfand)</p>
-                  <p className="text-base font-bold text-green-700 dark:text-green-400">{formatCurrency(total)}</p>
+                  <p className="text-xs text-green-700/70 dark:text-green-400/70">Umsatz gesamt</p>
+                  <p className="text-base font-bold text-green-700 dark:text-green-400">{formatCurrency(cashTotal + cardTotal)}</p>
+                  <p className="text-[11px] text-green-700/70 dark:text-green-400/70">Barumsatz Kasse {formatCurrency(cashTotal)} + Kartenzahlungen {formatCurrency(cardTotal)}</p>
                 </div>
                 <div className="rounded-xl bg-blue-50 px-3 py-2.5 dark:bg-blue-900/20">
-                  <p className="text-xs text-blue-700/70 dark:text-blue-400/70">Netto inkl. Pfand</p>
+                  <p className="text-xs text-blue-700/70 dark:text-blue-400/70">Netto</p>
                   <p className="text-base font-bold text-blue-700 dark:text-blue-300">{formatCurrency(totalNet)}</p>
                 </div>
                 <div className="rounded-xl bg-rose-50 px-3 py-2.5 dark:bg-rose-900/20">
-                  <p className="text-xs text-rose-700/70 dark:text-rose-400/70">MwSt inkl. Pfand</p>
+                  <p className="text-xs text-rose-700/70 dark:text-rose-400/70">MwSt</p>
                   <p className="text-base font-bold text-rose-700 dark:text-rose-300">{formatCurrency(totalTax)}</p>
                 </div>
-                <div className="rounded-xl bg-green-50 px-3 py-2.5 dark:bg-green-900/20">
-                  <p className="text-xs text-green-700/70 dark:text-green-400/70">Pfand-Saldo</p>
-                  <p className={`text-base font-bold ${totalPfand < 0 ? RED_TEXT : 'text-green-700 dark:text-green-300'}`}>{formatCurrency(totalPfand)}</p>
+              </div>
+
+              {/* Bar und Karte; Kassenbestand nur aus Barzahlungen */}
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <div className="rounded-xl border border-gray-200 px-3 py-2 dark:border-gray-700">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="flex items-center gap-1.5 text-sm font-medium text-gray-600 dark:text-gray-300"><Euro className="h-4 w-4 text-green-600" /> Barumsatz Kasse gesamt</span>
+                    <span className="text-sm font-bold text-gray-900 dark:text-gray-100">{formatCurrency(cashTotal)}</span>
+                  </div>
+                  <p className="text-xs text-gray-400">{cashCount} {cashCount === 1 ? 'Barzahlung' : 'Barzahlungen'}{stornoCash < -0.004 ? ` · nach Storno −${formatCurrency(-stornoCash)}` : ''}</p>
+                  {latestPart && (
+                    <div className="mt-2 border-t border-gray-200 pt-2 dark:border-gray-700">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-medium text-gray-500 dark:text-gray-400">{drawerClosed ? 'Kassenbestand nach Tagesabschluss' : 'Vorläufiger neuer Kassenbestand vor Tagesabschluss'}</span>
+                        <span className="text-sm font-bold text-green-700 dark:text-green-300">{formatCurrency(latestPart.cashBalance)}</span>
+                      </div>
+                      <p className="mt-0.5 text-[11px] text-gray-400">
+                        Anfangsbestand {formatCurrency(latestPart.session.openingBalance)} + Barumsatz {formatCurrency(partCash)}
+                        {einlagen > 0.004 ? ` + Einlagen ${formatCurrency(einlagen)}` : ''}
+                        {entnahmen > 0.004 ? ` − Entnahmen ${formatCurrency(entnahmen)}` : ''}
+                        {Math.abs(otherCash) > 0.004 ? ` ${otherCash < 0 ? '−' : '+'} Korrektur ${formatCurrency(Math.abs(otherCash))}` : ''}
+                      </p>
+                    </div>
+                  )}
+                </div>
+                <div className="rounded-xl border border-gray-200 px-3 py-2 dark:border-gray-700">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="flex items-center gap-1.5 text-sm font-medium text-gray-600 dark:text-gray-300"><ReceiptIcon className="h-4 w-4 text-blue-600" /> Kartenzahlungen gesamt</span>
+                    <span className="text-sm font-bold text-gray-900 dark:text-gray-100">{formatCurrency(cardTotal)}</span>
+                  </div>
+                  <p className="text-xs text-gray-400">{cardCount} {cardCount === 1 ? 'Kartenzahlung' : 'Kartenzahlungen'}{stornoCard < -0.004 ? ` · nach Storno −${formatCurrency(-stornoCard)}` : ''}</p>
                 </div>
               </div>
 
-              {/* Gesamt kassiert = Umsatz + Pfand-Saldo = Bar + Karte (zur schnellen Kontrolle) */}
-              <div className="flex items-center justify-between gap-3 rounded-xl border-2 border-green-500/60 bg-green-50 px-3 py-2.5 dark:bg-green-900/20">
-                <div>
-                  <p className="text-sm font-bold text-green-800 dark:text-green-300">Gesamt kassiert (inkl. Pfand)</p>
-                  <p className="text-xs text-green-700/70 dark:text-green-400/70">Umsatz {formatCurrency(total)} + Pfand {formatCurrency(totalPfand)} = Bar + Karte</p>
-                </div>
-                <p className="text-lg font-extrabold text-green-700 dark:text-green-300">{formatCurrency(cashTotal + cardTotal)}</p>
-              </div>
-
-              {/* Payment breakdown */}
+              {/* Pfand getrennt: eingenommen und zurückgezahlt (je nach Zahlart schon in Bar/Karte enthalten) */}
               <div className="grid grid-cols-2 gap-2">
                 <div className="flex items-center justify-between rounded-xl border border-gray-200 px-3 py-2 dark:border-gray-700">
-                  <span className="flex items-center gap-1.5 text-sm font-medium text-gray-600 dark:text-gray-300"><Euro className="h-4 w-4 text-green-600" /> Bar</span>
-                  <span className="text-sm font-bold text-gray-900 dark:text-gray-100">{cashCount} {cashCount === 1 ? 'Barzahlung' : 'Barzahlungen'} · {formatCurrency(cashTotal)}</span>
+                  <span className="text-sm font-medium text-gray-600 dark:text-gray-300">Pfand eingenommen</span>
+                  <span className="text-sm font-bold text-teal-700 dark:text-teal-300">{formatCurrency(pfandStats.pfandCollected)}</span>
                 </div>
                 <div className="flex items-center justify-between rounded-xl border border-gray-200 px-3 py-2 dark:border-gray-700">
-                  <span className="flex items-center gap-1.5 text-sm font-medium text-gray-600 dark:text-gray-300"><ReceiptIcon className="h-4 w-4 text-blue-600" /> Karte</span>
-                  <span className="text-sm font-bold text-gray-900 dark:text-gray-100">{cardCount} {cardCount === 1 ? 'Kartenzahlung' : 'Kartenzahlungen'} · {formatCurrency(cardTotal)}</span>
+                  <span className="text-sm font-medium text-gray-600 dark:text-gray-300">Pfand Retoure</span>
+                  <span className={`text-sm font-bold ${pfandStats.pfandReturned > 0 ? RED_TEXT : 'text-gray-900 dark:text-gray-100'}`}>{pfandStats.pfandReturned > 0 ? '-' : ''}{formatCurrency(pfandStats.pfandReturned)}</span>
                 </div>
               </div>
 

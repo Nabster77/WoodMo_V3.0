@@ -78,6 +78,12 @@ for (let n = 0; n < 3000; n++) {
   const items = lines.map((line) => { const product = catalog.get(line.productId); return { product, quantity: line.quantity, shot: null, unitPrice: product.prices[location], unitPfand: product.pfand[location] }; });
   items.push({ product: RETOURE_PRODUCT, quantity: count, shot: null, unitPrice: -unit, unitPfand: 0, isPfandRetoure: true });
   const now = 1_800_000_000_000 + n;
+  // 6.12.2026: Karte nur bei Bon über 0 € (Tablet sperrt in der Bezahlmaske, Handy-Server lehnt ab).
+  if (payment === 'card' && lines.length > 0 && checkoutTotals(items, location).total <= 0.004) {
+    assert.throws(() => buildSaleTransactions(resolveLines(lines, catalog, shots, location, true), { count, unit }, location, payment, `tx-${n}`, now), /keine Kartenzahlung/, `Retoure-Bon ${n}: Karte bei 0 € oder Minus abgelehnt`);
+    retoureChecked++;
+    continue;
+  }
   let k = 0;
   const tablet = buildCheckoutTransactions({ items, location, paymentMethod: payment, given: checkoutTotals(items, location).total, now, makeId: () => (k++ === 2 ? `tx-${n}-p` : `tx-${n}`) });
   const server = buildSaleTransactions(resolveLines(lines, catalog, shots, location, true), { count, unit }, location, payment, `tx-${n}`, now);

@@ -426,7 +426,7 @@ interface AdminLogin { token: string; name: string }
 interface Receipt { id: string; at: number; total: number; payment: string; employee: string | null; storno: boolean; items: string[] }
 interface OpenSession {
   session_id: string; location: string; opened_at: number; opened_by: string | null; opening_balance: number; logged_in: string[];
-  receipts: number; total: number; goods: number; pfand: number; cash: number; card: number; storno_gross: number; cash_balance: number | null;
+  receipts: number; total: number; goods: number; pfand: number; pfand_in?: number; pfand_back?: number; cash: number; card: number; storno_gross: number; cash_balance: number | null;
   last_receipt_at: number | null; recent: Receipt[];
   status?: 'open' | 'closed'; closed_at?: number | null; closing_balance?: number | null;
 }
@@ -607,15 +607,15 @@ function SessionDetail({ s, onBack }: { s: OpenSession; onBack: () => void }) {
         {row('Geöffnet', `${new Date(s.opened_at).toLocaleString('de-DE')}${s.opened_by ? ' · ' + s.opened_by : ''}`)}
         {row('Angemeldet', s.logged_in.length ? s.logged_in.join(', ') : '–')}
         <div className="my-2 border-t gx-rule" />
-        {row('Tagesumsatz (Saldo)', formatCurrency(s.total), true)}
-        {row('Ware ohne Pfand', formatCurrency(s.goods))}
-        {row('Pfand (Saldo)', formatCurrency(s.pfand))}
-        {row('davon Bar', formatCurrency(s.cash))}
-        {row('davon Karte', formatCurrency(s.card))}
+        {row('Umsatz gesamt', formatCurrency(s.total), true)}
+        {row('Barumsatz Kasse gesamt', formatCurrency(s.cash))}
+        {row('Kartenzahlungen gesamt', formatCurrency(s.card))}
+        {s.pfand_in !== undefined && row('Pfand eingenommen', formatCurrency(s.pfand_in))}
+        {s.pfand_back !== undefined && row('Pfand Retoure', formatCurrency(-s.pfand_back))}
         {s.storno_gross !== 0 && row('Stornos', formatCurrency(s.storno_gross))}
         <div className="my-2 border-t gx-rule" />
         {row('Anfangsbestand', formatCurrency(s.opening_balance))}
-        {s.cash_balance !== null && row(s.status === 'closed' ? 'Kassenbestand (nach Abschluss)' : 'Bargeld (rechnerisch)', formatCurrency(s.cash_balance), true)}
+        {s.cash_balance !== null && row(s.status === 'closed' ? 'Kassenbestand (nach Abschluss)' : 'Vorläufiger neuer Kassenbestand vor Tagesabschluss', formatCurrency(s.cash_balance), true)}
         {row('Bons', String(s.receipts))}
       </div>
       <p className="gx-heading mb-2 text-xs font-bold uppercase tracking-[.12em]">Letzte Verkäufe</p>
