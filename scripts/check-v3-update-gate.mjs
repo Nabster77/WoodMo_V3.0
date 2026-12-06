@@ -105,3 +105,13 @@ assert.match(app, /if \(!currentStaff \|\| testMode \|\| !supabase\) return;/, '
   const block = app.slice(app.indexOf('const logoutForUpdate = () =>'), app.indexOf('const logoutForUpdateRef'));
   assert.doesNotMatch(block, /clearOutbox|closeDay|pair_revoke|dailyClose/, 'Auto-Abmeldung fasst Buchungen, Kasse, Kopplung nicht an');
 }
+
+// 6.12.: „Später“ blockiert jede automatische Installation dieser Version am selben Tag.
+const laterNow = new Date(2026, 11, 6, 15, 0, 0).getTime();
+assert.equal(gate.laterBlocksAutoInstall({ id: 'a|1', at: laterNow - 60_000 }, 'a|1', laterNow), true, 'Später: gleiche Version, gleicher Tag blockiert');
+assert.equal(gate.laterBlocksAutoInstall({ id: 'a|1', at: laterNow - 60_000 }, 'b|2', laterNow), false, 'neue Version: nicht blockiert');
+assert.equal(gate.laterBlocksAutoInstall({ id: 'a|1', at: laterNow - 24 * 3600_000 }, 'a|1', laterNow), false, 'nächster Tag: nicht mehr blockiert');
+assert.equal(gate.laterBlocksAutoInstall(null, 'a|1', laterNow), false);
+assert.match(app, /function remindLater\(\) \{\s*const c = candidateRef\.current;\s*setAutoInstallPending\(false\)/, 'Später löscht den gemerkten Auto-Start');
+assert.match(app, /if \(offer && !updateLaterBlocks\(update\)\) setAutoInstallPending\(true\)/, 'Hintergrund-Check setzt nach Später keinen Auto-Start');
+assert.match(app, /autoInstallPending && candidate && updateLaterBlocks\(candidate\)/, 'Auto-Start prüft Später');

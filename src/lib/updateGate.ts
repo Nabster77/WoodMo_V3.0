@@ -60,3 +60,12 @@ export function withUpdateTimeout<T>(work: Promise<T>, ms: number, step: string,
   });
   return Promise.race([work, limit]).finally(() => clearInterval(checker));
 }
+
+/**
+ * 6.12.: „Später“ im Update-Fenster. Für diese Version startet am selben Kalendertag KEINE automatische Installation
+ * (weder sofort noch durch einen Hintergrund-Check). Das Fenster fragt nach der Erinnerungszeit erneut.
+ * Ab dem nächsten Tag (z. B. nach Mitternacht) darf das Update wieder selbst starten, wenn alle Voraussetzungen erfüllt sind.
+ */
+export function laterBlocksAutoInstall(later: { id: string; at: number } | null, candidateId: string, now: number): boolean {
+  return !!later && later.id === candidateId && Number.isFinite(later.at) && dayKey(later.at) === dayKey(now);
+}

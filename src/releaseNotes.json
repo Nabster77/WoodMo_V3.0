@@ -1,9 +1,10 @@
 {
   "version": "3.47.5",
-  "title": "WOODMO Update 3.47.5: Tagesinfo mit Barumsatz, Kartenumsatz und Kassenbestand",
+  "title": "WOODMO Update 3.47.5: Tagesinfo mit Bar-, Karten-, Pfandangaben; „Später“ wirkt",
   "notes": [
     "Tagesinfo: „Barumsatz Kasse“ und „Umsatz Karte“ stehen nebeneinander, zusammen ergeben sie den Gesamtumsatz.",
     "Unter dem Barumsatz steht der vorläufige neue Kassenbestand vor dem Tagesabschluss (nach dem Abschluss: Kassenbestand nach Tagesabschluss).",
+    "Update-Fenster: Nach „Später“ wird das Update an diesem Tag nicht mehr automatisch installiert (vorher konnte ein Hintergrund-Check es trotzdem starten).",
     "Nur Anzeige: keine Änderung an Buchungen, Kassen oder Tagesabschlüssen."
   ]
 }

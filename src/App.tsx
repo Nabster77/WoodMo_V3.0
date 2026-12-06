@@ -64,7 +64,7 @@ import { runResetSafetyChecks, type ResetSafetyResult } from '@/lib/resetSafetyC
 import { installKeyboardOnTap } from '@/lib/keyboardOnTap';
 import { installStyledAlert } from '@/lib/styledAlert';
 import { MIDNIGHT_PENDING_KEY, UPDATE_QUIET_MS, idleReached, idleThresholdMs, isTestBuild, lastActivityAt, markActivity, noteActivityAt } from '@/lib/idleGuard';
-import { withUpdateTimeout, autoUpdateAllowed, dayChanged, DAY_KEY, MIDNIGHT_KEY, midnightActive } from '@/lib/updateGate';
+import { withUpdateTimeout, autoUpdateAllowed, laterBlocksAutoInstall, dayChanged, DAY_KEY, MIDNIGHT_KEY, midnightActive } from '@/lib/updateGate';
 import { PhonePairDialog } from '@/components/POS/PhonePairDialog';
 import { callMobileAsTablet } from '@/lib/mobileApi';
 import { installFullscreenToggle } from '@/lib/fullscreenToggle';
@@ -86,6 +86,15 @@ type OpeningManagementAccess =
   | { kind: 'selected-administrator'; administrator: StaffUser }
   | { kind: 'employee-denied' }
   | null;
+
+/** „Später“ gedrückt (gleicher Tag, gleiche Version): keine automatische Installation. */
+function updateLaterBlocks(u: { commit: string; builtAt: string | number }): boolean {
+  try {
+    const v = JSON.parse(localStorage.getItem('woodmo-update-later') ?? 'null');
+    const later = v && typeof v.id === 'string' && Number.isFinite(v.at) ? { id: v.id as string, at: v.at as number } : null;
+    return laterBlocksAutoInstall(later, `${u.commit}|${u.builtAt}`, Date.now());
+  } catch { return false; }
+}
 
 export default function App({ adminStartup = false }: { adminStartup?: boolean }) {
   const { theme, toggle } = useTheme();
@@ -232,7 +241,7 @@ export default function App({ adminStartup = false }: { adminStartup?: boolean }
     }
     // 23.11.: Beim Start (und bei Rückkehr in die App) installiert die App ein Update
     // selbst, ohne Fenster. Das Fenster erscheint nur, wenn etwas fehlt (Kasse offen, offline …).
-    if (offer) setAutoInstallPending(true);
+    if (offer && !updateLaterBlocks(update)) setAutoInstallPending(true);
     return update;
   }, []);
 
@@ -325,6 +334,7 @@ export default function App({ adminStartup = false }: { adminStartup?: boolean }
   }, [reminderTick, updateSafeView, currentStaff, updatePhase, autoInstallPending]);
   function remindLater() {
     const c = candidateRef.current;
+    setAutoInstallPending(false); // 6.12.: gemerkter Auto-Start darf nach „Später“ nicht mehr feuern
     try { if (c) localStorage.setItem(UPDATE_LATER_KEY, JSON.stringify({ id: candidateId(c), at: Date.now() })); } catch { /* ignore */ }
   }
 
@@ -524,6 +534,7 @@ export default function App({ adminStartup = false }: { adminStartup?: boolean }
   // eslint-disable-next-line react-hooks/exhaustive-deps -- reagiert nur auf Phasenwechsel
   }, [updatePhase, updateError, updateSafeView, currentStaff]);
   useEffect(() => {
+    if (autoInstallPending && candidate && updateLaterBlocks(candidate)) { setAutoInstallPending(false); return; }
     if (!autoInstallPending || !candidate || updatePhase !== null || updateBusy.current) return;
     if (!updateSafeView || currentStaff || testMode) return; // sicherer Zeitpunkt: Startbildschirm, niemand angemeldet
     setAutoInstallPending(false);
