@@ -1,11 +1,9 @@
 {
-  "version": "3.47.5",
-  "title": "WOODMO Update 3.47.5: Tagesinfo, Pfand-Verrechnung bei Karte, „Später“ wirkt",
+  "version": "3.47.6",
+  "title": "WOODMO Update 3.47.6: Kassen-Speicher entlastet",
   "notes": [
-    "Tagesinfo: oben stehen Umsatz gesamt (Bar + Karte), Netto und MwSt. Darunter Barumsatz Kasse gesamt mit dem vorläufigen neuen Kassenbestand vor dem Tagesabschluss und Kartenzahlungen gesamt, dann Pfand eingenommen und Pfand Retoure.",
-    "Der Kassenbestand zeigt darunter die Rechnung: Anfangsbestand plus Barumsatz, bei Einlagen, Entnahmen oder Bar-Stornos zusätzlich deren Summe. Die Handy-Übersicht (Administrator) zeigt dieselben Felder.",
-    "Karte mit Pfand-Retoure: Zurückgegebene Becher werden mit Ware plus Pfand verrechnet. Beispiel: 1 Glühwein (4,50 €) + Pfand und 2 Becher zurück = Karte 1,50 €, keine Barauszahlung. Nur wenn die Rückgabe mehr als den Kaufbetrag ergibt (Bon 0 € oder Minus), bucht die Kasse bar und zahlt den Rest aus. Gilt auch für die Handykasse.",
-    "Update-Fenster: Nach „Später“ wird das Update an diesem Tag nicht mehr automatisch installiert (vorher konnte ein Hintergrund-Check es trotzdem starten).",
-    "Nur Anzeige: keine Änderung an Buchungen, Kassen oder Tagesabschlüssen."
+    "Das Tablet speichert die Kassensitzungen lokal nur noch gekürzt: offene und nicht abgeschlossene Kassen sowie die letzten drei Tage bleiben immer. Ältere, endgültig abgeschlossene Kassen liegen weiter vollständig in der Cloud.",
+    "Dadurch passt der lokale Speicher wieder, und nach einem Neustart erscheint die offene Kasse wieder („Kasse fortsetzen“ statt „Kasse eröffnen“).",
+    "Keine Änderung an Buchungen, Kassenbeständen, Tagesabschlüssen oder Anzeigen."
   ]
 }
