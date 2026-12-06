@@ -8,11 +8,12 @@ import { pfandReturnTaxRate, taxRateForProduct } from '@/lib/tax';
  * Regel (Betreiber-Vorgabe 14.11.2026):
  * - Bar: Ware und Pfand-Retoure werden verrechnet, eine Barbuchung (wie bisher).
  * - Karte OHNE Pfand-Retoure: eine Kartenbuchung (wie bisher).
- * - Karte MIT Pfand-Retoure (Betreiber-Vorgabe 22.11.2026): zurückgegebene
- *   Becher werden zuerst mit dem Pfand der neu gekauften Ware verrechnet
- *   (1 Kaffee + 1 Becher zurück = Karte nur Kaffeepreis, Pfand-Saldo 0).
- *   Nur zurückgegebene Becher, die das Pfand der Ware übersteigen, werden bar
- *   ausgezahlt:
+ * - Karte MIT Pfand-Retoure (Betreiber-Vorgabe 22.11.2026, erweitert 6.12.2026):
+ *   zurückgegebene Becher werden zuerst mit Ware + Pfand der neu gekauften Ware
+ *   verrechnet (1 Kaffee + 1 Becher zurück = Karte nur Kaffeepreis; 1 Wein 4,50 €
+ *   + 3 € Pfand und 2 Becher zurück = Karte 1,50 €, keine Barauszahlung).
+ *   Nur was den Warenwert inkl. Pfand übersteigt (Bon unter 0 €), wird bar
+ *   ausgezahlt; bei Bon 0 € oder Minus ist Karte in der Bezahlmaske gesperrt:
  *     1) Kartenbuchung: Ware inkl. Pfand + verrechnete Retoure (nie < 0 €),
  *     2) Barbuchung „Pfandausgabe“: nur der Überschuss, mindert den Kassenbestand.
  *   Beide Buchungen tragen dieselbe paymentSplitId. Ist alles verrechnet,
@@ -93,12 +94,14 @@ export function checkoutTotals(items: readonly CartItem[], location: Location): 
 const toCents = (value: number) => Math.round(value * 100);
 
 /**
- * Card + Pfand-Retoure: returned cups are offset against the Pfand of the goods
- * on the same receipt first (whole cups only); the rest is paid out in cash.
+ * Card + Pfand-Retoure: returned cups are offset against goods + Pfand on the same
+ * receipt first (whole cups only, card never below 0 €); the rest is paid out in cash.
  */
 export function splitCardRetoure(items: readonly CartItem[]): { covered: CartItem[]; remaining: CartItem[] } {
+  // 6.12.2026: Rahmen = Ware + Pfand der Ware (nicht nur das Pfand). Der Kunde zahlt den Bon-Saldo; nur was
+  // darüber hinausgeht (Saldo unter 0 €), wird bar ausgezahlt.
   let capacity = items.filter((item) => !item.isPfandRetoure)
-    .reduce((sum, item) => sum + toCents(item.unitPfand * item.quantity), 0);
+    .reduce((sum, item) => sum + toCents((item.unitPrice + item.unitPfand) * item.quantity), 0);
   const covered: CartItem[] = [];
   const remaining: CartItem[] = [];
   for (const item of items.filter((line) => line.isPfandRetoure)) {

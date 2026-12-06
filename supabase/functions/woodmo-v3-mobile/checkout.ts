@@ -141,9 +141,9 @@ function retoureItem(count: number, unit: number, location: Loc, pfandTaxByRate:
 }
 const sumNet = (lines: Array<{ pfandNet?: number }>) => lines.reduce((sum, line) => sum + (line.pfandNet ?? 0), 0);
 
-/** Karte + Retoure: Becher werden zuerst mit dem Pfand der Ware verrechnet (ganze Becher), Rest bar (splitCardRetoure). */
+/** Karte + Retoure: Becher werden zuerst mit Ware + Pfand der Ware verrechnet (ganze Becher, Karte nie unter 0 €), Rest bar (splitCardRetoure). 6.12.2026 */
 export function splitCardRetoure(items: ResolvedLine[], retoure: RetoureInput): { covered: number; remaining: number } {
-  const capacity = items.reduce((sum, item) => sum + toCents(item.unitPfand * item.quantity), 0);
+  const capacity = items.reduce((sum, item) => sum + toCents((item.unitPrice + item.unitPfand) * item.quantity), 0);
   const unit = Math.abs(toCents(-retoure.unit));
   const covered = unit > 0 ? Math.min(retoure.count, Math.floor(capacity / unit)) : 0;
   return { covered, remaining: retoure.count - covered };
@@ -156,6 +156,10 @@ export function buildSaleTransactions(items: ResolvedLine[], retoure: RetoureInp
   const goods = goodsTotals(items, location);
   const retoureAmount = r ? -r.unit * r.count : 0;
   const pureRetoure = items.length === 0;
+  // 6.12.2026: Karte nur bei Bon über 0 € (wie am Tablet, checkoutBlockReason). Bei 0 € oder Minus bar buchen.
+  if (r && !pureRetoure && paymentMethod === 'card' && goods.subtotal + goods.totalPfand + retoureAmount <= 0.004) {
+    throw new Error('Bei 0 € oder Minusbetrag ist keine Kartenzahlung möglich. Bitte BAR wählen.');
+  }
 
   if (r && !pureRetoure && paymentMethod === 'card') {
     const { covered, remaining } = splitCardRetoure(items, r);

@@ -10,7 +10,7 @@ assert.match(modal, /Nicht genug Bargeld in der Kasse/);
 assert.match(pos, /cashAvailable=\{activeSession \? currentCashBalance : undefined\}/);
 // Regel 22.11.: Becher zuerst mit Pfand der Ware verrechnen, nur Überschuss bar; Karte erhöht nie den Bargeldbestand.
 const rules = read('src/lib/checkoutTransactions.ts');
-assert.match(rules, /Karte MIT Pfand-Retoure \(Betreiber-Vorgabe 22\.11\.2026\)/);
+assert.match(rules, /Karte MIT Pfand-Retoure \(Betreiber-Vorgabe 22\.11\.2026, erweitert 6\.12\.2026\)/);
 assert.match(rules, /export function splitCardRetoure/);
 console.log('PFAND-AUSZAHLUNG: nie mehr Bargeld auszahlen, als in der Kasse ist.');
 // Erfolgsmeldung nach Zahlung: klein, unten, ca. 2 s, blockiert nichts (22.11.2026).

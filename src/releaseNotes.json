@@ -1,9 +1,10 @@
 {
   "version": "3.47.5",
-  "title": "WOODMO Update 3.47.5: Tagesinfo mit Bar-, Karten-, Pfandangaben; „Später“ wirkt",
+  "title": "WOODMO Update 3.47.5: Tagesinfo, Pfand-Verrechnung bei Karte, „Später“ wirkt",
   "notes": [
     "Tagesinfo: „Barumsatz Kasse“ und „Umsatz Karte“ stehen nebeneinander, zusammen ergeben sie den Gesamtumsatz.",
     "Unter dem Barumsatz steht der vorläufige neue Kassenbestand vor dem Tagesabschluss (nach dem Abschluss: Kassenbestand nach Tagesabschluss).",
+    "Karte mit Pfand-Retoure: Zurückgegebene Becher werden mit Ware plus Pfand verrechnet. Beispiel: 1 Glühwein (4,50 €) + Pfand und 2 Becher zurück = Karte 1,50 €, keine Barauszahlung. Nur wenn die Rückgabe mehr als den Kaufbetrag ergibt (Bon 0 € oder Minus), bucht die Kasse bar und zahlt den Rest aus. Gilt auch für die Handykasse.",
     "Update-Fenster: Nach „Später“ wird das Update an diesem Tag nicht mehr automatisch installiert (vorher konnte ein Hintergrund-Check es trotzdem starten).",
     "Nur Anzeige: keine Änderung an Buchungen, Kassen oder Tagesabschlüssen."
   ]
