@@ -1,9 +1,8 @@
 {
-  "version": "3.47.7",
-  "title": "WOODMO Update 3.47.7: Tagesinfo nach Mitternacht",
+  "version": "3.47.8",
+  "title": "WOODMO Update 3.47.8: Speicher-Notfallkürzung",
   "notes": [
-    "Eine Kasse, die über Mitternacht lief, zeigt am Folgetag (z. B. beim Abschluss nach 0 Uhr) wieder 0 € Umsatz. Stornos werden nur noch am Tag des stornierten Belegs abgezogen, nicht mehr am Abschlusstag.",
-    "Der Kassenbestand zeigt in diesem Fall die Rechnung mit „Barumsatz seit Eröffnung“.",
-    "Die Handy-Übersicht rechnet genauso. Nur Anzeige, keine Änderung an Buchungen, Kassen oder Tagesabschlüssen."
+    "Ist der Browserspeicher trotz Kürzung voll (sehr umsatzstarke Tage), speichert das Tablet lokal nur noch offene Kassen, heute und die Buchungen der letzten zwei Tage. So bleibt die offene Kasse nach einem Neustart erhalten.",
+    "Cloud, Buchungen, Kassenbestände und Tagesabschlüsse bleiben unverändert."
   ]
 }

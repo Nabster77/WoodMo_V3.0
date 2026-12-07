@@ -70,16 +70,26 @@ export function useStore() {
     const stored = loadJSON<unknown>(STORAGE_KEYS.shotOptions, null);
     return validShots(stored) ? stored : DEFAULT_SHOTS;
   });
-  useEffect(() => saveJSON(STORAGE_KEYS.shotOptions, shotOptions), [shotOptions]);
-  useEffect(() => saveJSON(STORAGE_KEYS.categories, categories), [categories]);
-  useEffect(() => saveJSON(STORAGE_KEYS.products, products), [products]);
+  useEffect(() => { saveJSON(STORAGE_KEYS.shotOptions, shotOptions); }, [shotOptions]);
+  useEffect(() => { saveJSON(STORAGE_KEYS.categories, categories); }, [categories]);
+  useEffect(() => { saveJSON(STORAGE_KEYS.products, products); }, [products]);
   // 1.12.: Gespeichert wird die lokale Anzeigekopie; ist der Buchungsspeicher fast voll, bleiben nur offene Kassen, die
   // letzten zwei Tage und Bons ohne bestätigten Abschluss. Im Arbeitsspeicher und in der Cloud bleibt alles erhalten.
-  useEffect(() => saveJSON(STORAGE_KEYS.transactions, selectTransactionsToKeep(transactions, cashSessions, NO_PENDING, Date.now())), [transactions, cashSessions]);
+  useEffect(() => {
+    const now = Date.now();
+    if (saveJSON(STORAGE_KEYS.transactions, selectTransactionsToKeep(transactions, cashSessions, NO_PENDING, now))) return;
+    // 7.12.: Speicher trotzdem voll (z. B. sehr umsatzstarke Tage): Notfall-Kürzung, nur offene Kassen und die letzten zwei Tage.
+    saveJSON(STORAGE_KEYS.transactions, selectTransactionsToKeep(transactions, cashSessions, NO_PENDING, now, 0, 0));
+  }, [transactions, cashSessions]);
   // 7.12.: Auch die Kassensitzungen werden nur gekürzt lokal gespeichert (sonst passt die Cloud-Historie nicht in den Browserspeicher).
-  useEffect(() => saveJSON(STORAGE_KEYS.cashSessions, selectSessionsToKeep(cashSessions, Date.now())), [cashSessions]);
-  useEffect(() => saveJSON(STORAGE_KEYS.selectedLocation, selectedLocation), [selectedLocation]);
-  useEffect(() => saveJSON(STORAGE_KEYS.pfandSettings, pfandSettings), [pfandSettings]);
+  useEffect(() => {
+    const now = Date.now();
+    if (saveJSON(STORAGE_KEYS.cashSessions, selectSessionsToKeep(cashSessions, now))) return;
+    // 7.12.: Speicher trotzdem voll: Notfall-Kürzung, nur offene bzw. nicht endgültig abgeschlossene Kassen und heute.
+    saveJSON(STORAGE_KEYS.cashSessions, selectSessionsToKeep(cashSessions, now, 0, 0, 1));
+  }, [cashSessions]);
+  useEffect(() => { saveJSON(STORAGE_KEYS.selectedLocation, selectedLocation); }, [selectedLocation]);
+  useEffect(() => { saveJSON(STORAGE_KEYS.pfandSettings, pfandSettings); }, [pfandSettings]);
 
   // Category CRUD
   const addCategory = useCallback((data: Omit<Category, 'id'>) => {
