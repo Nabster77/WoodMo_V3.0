@@ -447,7 +447,9 @@ Deno.serve(async request => {
         }
       }
       // 6.12.: Ein Storno nimmt den ganzen Beleg zurück (Bar/Karte, Ware, Pfand), wie in der Tagesinfo am Tablet.
+      const txIdSet = new Set(txs.map(t => String(t.id)));
       for (const st of (stornoRows ?? [])) {
+        if (!txIdSet.has(String(st.original_transaction_id))) continue; // Storno zu einem Beleg außerhalb dieser Ansicht (z. B. anderer Tag): hier nicht abziehen
         const snap = st.original_receipt_snapshot as Record<string, unknown> | null;
         total += Number(st.cash_effect_cents ?? 0) / 100 + Number(st.card_effect_cents ?? 0) / 100;
         cash += Number(st.cash_effect_cents ?? 0) / 100; card += Number(st.card_effect_cents ?? 0) / 100;
@@ -459,7 +461,7 @@ Deno.serve(async request => {
           }
         }
       }
-      const stornoGross = (stornoRows ?? []).reduce((sum, r) => sum + Number(r.gross_amount_cents ?? 0), 0) / 100;
+      const stornoGross = (stornoRows ?? []).filter(r => txIdSet.has(String(r.original_transaction_id))).reduce((sum, r) => sum + Number(r.gross_amount_cents ?? 0), 0) / 100;
       const entries = Array.isArray(s.entries) ? s.entries as Array<Record<string, unknown>> : [];
       const entrySum = entries.reduce((sum, e) => sum + (e.type === 'deposit' ? 1 : -1) * Number(e.amount ?? 0), 0);
       const intervals = Array.isArray(s.staffLoginIntervals) ? s.staffLoginIntervals as Array<Record<string, unknown>> : [];

@@ -1,9 +1,9 @@
 {
-  "version": "3.47.6",
-  "title": "WOODMO Update 3.47.6: Kassen-Speicher entlastet",
+  "version": "3.47.7",
+  "title": "WOODMO Update 3.47.7: Tagesinfo nach Mitternacht",
   "notes": [
-    "Das Tablet speichert die Kassensitzungen lokal nur noch gekürzt: offene und nicht abgeschlossene Kassen sowie die letzten drei Tage bleiben immer. Ältere, endgültig abgeschlossene Kassen liegen weiter vollständig in der Cloud.",
-    "Dadurch passt der lokale Speicher wieder, und nach einem Neustart erscheint die offene Kasse wieder („Kasse fortsetzen“ statt „Kasse eröffnen“).",
-    "Keine Änderung an Buchungen, Kassenbeständen, Tagesabschlüssen oder Anzeigen."
+    "Eine Kasse, die über Mitternacht lief, zeigt am Folgetag (z. B. beim Abschluss nach 0 Uhr) wieder 0 € Umsatz. Stornos werden nur noch am Tag des stornierten Belegs abgezogen, nicht mehr am Abschlusstag.",
+    "Der Kassenbestand zeigt in diesem Fall die Rechnung mit „Barumsatz seit Eröffnung“.",
+    "Die Handy-Übersicht rechnet genauso. Nur Anzeige, keine Änderung an Buchungen, Kassen oder Tagesabschlüssen."
   ]
 }

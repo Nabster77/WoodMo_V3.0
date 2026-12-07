@@ -1116,7 +1116,8 @@ function LiveSessionOverview({ transactions, cashSessions, stornos, categories, 
       }
       // Stornos nehmen den ganzen Beleg zurück (Ware, Pfand, Steuer).
       const dayIds = new Set(day.parts.map((p) => p.session.id));
-      const dayStornos = stornos.filter((st) => dayIds.has(st.cashSessionId));
+      const dayTxIds = new Set(txToday.map((t) => t.id));
+      const dayStornos = stornos.filter((st) => dayIds.has(st.cashSessionId) && dayTxIds.has(st.originalTransactionId));
       for (const st of dayStornos) {
         total -= st.originalSnapshot.subtotal;
         totalNet -= transactionNet(st.originalSnapshot);
@@ -1452,7 +1453,9 @@ function DayInfoDialog({ location, date, categories, transactions, parts, storno
   const dateLabel = new Date(date + 'T00:00:00').toLocaleDateString('de-DE', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' });
   // 6.12.: Stornos des Tages korrigieren Barumsatz bzw. Kartenzahlungen (Bar-Storno mindert die Kasse, Karten-Storno die Kartenzahlungen).
   const partIds = new Set(parts.map((p) => p.session.id));
-  const dayStornos = stornos.filter((st) => partIds.has(st.cashSessionId));
+  // Nur Stornos zu Belegen, die in dieser Tagesansicht stehen (eine über Mitternacht laufende Kasse zeigt am Folgetag 0 €).
+  const txIds = new Set(transactions.map((t) => t.id));
+  const dayStornos = stornos.filter((st) => partIds.has(st.cashSessionId) && txIds.has(st.originalTransactionId));
   const stornoCash = dayStornos.reduce((s, st) => s + st.cashEffect, 0);
   const stornoCard = dayStornos.reduce((s, st) => s + st.cardEffect, 0);
   const taxByRateMap = mergeTaxByRate(transactions);
@@ -1474,11 +1477,8 @@ function DayInfoDialog({ location, date, categories, transactions, parts, storno
   const pfandStats = { pfandCollected: pfandRaw.pfandCollected - pfandStorno.pfandCollected, pfandReturned: pfandRaw.pfandReturned - pfandStorno.pfandReturned };
   const latestPart = parts[parts.length - 1] ?? null;
   const drawerClosed = !!latestPart && (latestPart.session.closed || !!latestPart.session.dailyCloseFinalizedAt);
-  // Kassenbestand je Zeile: Anfangsbestand + Barumsatz (nach Storno) + Einlagen − Entnahmen (+ Rest: Korrekturen).
-  const partCash = latestPart
-    ? latestPart.transactions.filter((t) => t.paymentMethod === 'cash').reduce((s, t) => s + t.total, 0)
-      + dayStornos.filter((st) => st.cashSessionId === latestPart.session.id).reduce((s, st) => s + st.cashEffect, 0)
-    : 0;
+  // Kassenbestand je Zeile: Anfangsbestand + Barumsatz der ganzen Sitzung (nach Storno) + Einlagen − Entnahmen (+ Rest: Korrekturen).
+  const partCash = latestPart ? latestPart.cashSales : 0;
   const einlagen = latestPart ? latestPart.session.entries.filter((e) => e.type === 'deposit').reduce((s, e) => s + e.amount, 0) : 0;
   const entnahmen = latestPart ? latestPart.session.entries.filter((e) => e.type !== 'deposit').reduce((s, e) => s + e.amount, 0) : 0;
   const otherCash = latestPart ? Math.round((latestPart.cashBalance - latestPart.session.openingBalance - partCash - einlagen + entnahmen) * 100) / 100 : 0;
@@ -1575,7 +1575,7 @@ function DayInfoDialog({ location, date, categories, transactions, parts, storno
                         <span className="text-sm font-bold text-green-700 dark:text-green-300">{formatCurrency(latestPart.cashBalance)}</span>
                       </div>
                       <p className="mt-0.5 text-[11px] text-gray-400">
-                        Anfangsbestand {formatCurrency(latestPart.session.openingBalance)} + Barumsatz {formatCurrency(partCash)}
+                        Anfangsbestand {formatCurrency(latestPart.session.openingBalance)} + Barumsatz{Math.abs(partCash - cashTotal) > 0.004 ? ' seit Eröffnung' : ''} {formatCurrency(partCash)}
                         {einlagen > 0.004 ? ` + Einlagen ${formatCurrency(einlagen)}` : ''}
                         {entnahmen > 0.004 ? ` − Entnahmen ${formatCurrency(entnahmen)}` : ''}
                         {Math.abs(otherCash) > 0.004 ? ` ${otherCash < 0 ? '−' : '+'} Korrektur ${formatCurrency(Math.abs(otherCash))}` : ''}
