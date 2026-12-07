@@ -56,13 +56,13 @@ const KEEP_RECENT_SESSION_DAYS = 3;
  */
 export function selectSessionsToKeep(
   sessions: CashSession[], now: number,
-  triggerChars = SESSION_TRIM_TRIGGER_CHARS, targetChars = SESSION_TRIM_TARGET_CHARS,
+  triggerChars = SESSION_TRIM_TRIGGER_CHARS, targetChars = SESSION_TRIM_TARGET_CHARS, keepDays = KEEP_RECENT_SESSION_DAYS,
 ): CashSession[] {
   const size = (list: CashSession[]) => JSON.stringify(list).length;
   if (size(sessions) <= triggerChars) return sessions;
   const cutoff = new Date(now);
   cutoff.setHours(0, 0, 0, 0);
-  cutoff.setDate(cutoff.getDate() - (KEEP_RECENT_SESSION_DAYS - 1));
+  cutoff.setDate(cutoff.getDate() - (Math.max(1, keepDays) - 1));
   const lastTouch = (s: CashSession) => Math.max(s.dailyCloseFinalizedAt ?? 0, s.closedAt ?? 0, s.openedAt ?? 0);
   const isFinal = (s: CashSession) => s.closed === true && !!s.dailyCloseSnapshot && !!s.dailyCloseReceiptNumber && !!s.dailyCloseFinalizedAt;
   const removable = sessions

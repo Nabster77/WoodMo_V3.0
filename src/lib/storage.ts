@@ -92,12 +92,14 @@ export function pruneCatalogBackups(keepNewest = 1): number {
   }
 }
 
-export function saveJSON<T>(key: string, value: T): void {
-  if (testModeActive && EPHEMERAL_KEYS.has(key)) return;
+/** Speichert im localStorage. Gibt false zurück, wenn der Speicher voll war (Fehler steht dann in der Diagnose). */
+export function saveJSON<T>(key: string, value: T): boolean {
+  if (testModeActive && EPHEMERAL_KEYS.has(key)) return true;
   const text = JSON.stringify(value);
   try {
     localStorage.setItem(key, text);
     if (lastStorageProblem?.key === key) lastStorageProblem = null;
+    return true;
   } catch (firstError) {
     let error: unknown = firstError;
     // Speicher voll: zuerst die Katalog-Zusatzkopien freigeben (Kassendaten bleiben unberührt), dann erneut versuchen.
@@ -105,12 +107,13 @@ export function saveJSON<T>(key: string, value: T): void {
       try {
         localStorage.setItem(key, text);
         if (lastStorageProblem?.key === key) lastStorageProblem = null;
-        return;
+        return true;
       } catch (retryError) {
         error = retryError;
       }
     }
     lastStorageProblem = { key, at: Date.now(), message: error instanceof Error ? error.message : String(error) };
+    return false;
   }
 }
 

@@ -40,5 +40,15 @@ assert.equal(selectSessionsToKeep(protectedOnly, NOW), protectedOnly);
 
 import { readFileSync } from 'node:fs';
 const store = readFileSync(new URL('../src/hooks/useStore.ts', import.meta.url), 'utf8');
-assert.match(store, /saveJSON\(STORAGE_KEYS\.cashSessions, selectSessionsToKeep\(cashSessions, Date\.now\(\)\)\)/, 'useStore speichert gekürzte Kassensitzungen');
+assert.match(store, /saveJSON\(STORAGE_KEYS\.cashSessions, selectSessionsToKeep\(cashSessions, now\)\)/, 'useStore speichert gekürzte Kassensitzungen');
+assert.match(store, /selectSessionsToKeep\(cashSessions, now, 0, 0, 1\)/, 'Notfall-Kürzung der Kassensitzungen bei vollem Speicher');
+assert.match(store, /selectTransactionsToKeep\(transactions, cashSessions, NO_PENDING, now, 0, 0\)/, 'Notfall-Kürzung der Buchungen bei vollem Speicher');
+// Notfall: nur heute behalten, offene immer.
+{
+  const em = selectSessionsToKeep(all, NOW, 0, 0, 1);
+  const emIds = new Set(em.map((s) => s.id));
+  for (const id of ['open', 'cnf', 'nostamp']) assert.ok(emIds.has(id), id + ' bleibt auch im Notfall');
+  assert.ok(!emIds.has('recent'), 'Notfall: abgeschlossene Kasse von gestern fällt aus der lokalen Kopie');
+  assert.ok(old.every((s) => !emIds.has(s.id)), 'Notfall: alle alten abgeschlossenen Kassen fallen weg');
+}
 console.log('check-v3-session-trim: ok');
