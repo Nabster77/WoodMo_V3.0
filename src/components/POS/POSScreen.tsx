@@ -56,7 +56,7 @@ interface Props {
   stornoError?: string;
   stornoServiceReady: boolean;
   testMode: boolean;
-  onCommitStorno: (receipt: Transaction, reason: string, id: string) => Promise<StornoRecord>;
+  onCommitStorno: (receipt: Transaction, reason: string, password: string, id: string) => Promise<StornoRecord>;
   onMoveProduct?: (sourceId: string, targetId: string) => void;
   headerAction?: HeaderAction;
   onHeaderActionConsumed?: () => void;

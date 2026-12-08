@@ -1,8 +1,9 @@
 {
   "version": "3.47.9",
-  "title": "WOODMO Update 3.47.9: Storno ohne Passwort",
+  "title": "WOODMO Update 3.47.9: Storno ohne Passwort für Administratoren",
   "notes": [
-    "Beim Stornieren eines Bons ist keine Passwort-Eingabe mehr nötig. Es genügt die Begründung (Pflicht, mindestens 3 Zeichen), dann Storno prüfen und im zweiten Schritt bestätigen.",
-    "Ohne Begründung ist kein Storno möglich. Buchungen, Kassenbestände und Tagesabschlüsse bleiben unverändert."
+    "Ist ein Administrator angemeldet, genügt für ein Storno die Begründung (Pflicht, mindestens 3 Zeichen). Das Passwort entfällt.",
+    "Normale Mitarbeiter geben beim Storno weiterhin ihr persönliches Passwort ein.",
+    "Buchungen, Kassenbestände und Tagesabschlüsse bleiben unverändert."
   ]
 }

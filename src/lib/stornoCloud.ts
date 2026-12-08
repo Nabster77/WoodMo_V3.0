@@ -5,7 +5,7 @@ import { decodeStornoRow, type CloudStornoRow } from './stornoCodec';
 
 /**
  * Stornos are NEVER added to the local generic offline outbox.
- * They require an online, signed-in staff member and an atomic server
+ * They require an online staff member (employees: password challenge) and an atomic server
  * transaction. Do not call this unless the sale/session outbox was flushed.
  */
 export interface SubmitStorno {
@@ -14,6 +14,8 @@ export interface SubmitStorno {
   originalTransactionId: string;
   cashSessionId: string;
   employeeId: string;
+  /** Required for employees; administrators need no password. The server decides. */
+  employeePassword?: string;
   reason: string;
 }
 

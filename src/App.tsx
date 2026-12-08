@@ -9,6 +9,7 @@ import { useStornoLedger } from '@/hooks/useStornoLedger';
 import { prepareStorno, prepareFinalCloseStornoSnapshot } from '@/lib/stornoRules';
 import { submitStornoOnline } from '@/lib/stornoCloud';
 import { loadCloudStornos } from '@/lib/stornoCloud';
+import { verifyStaffPassword } from '@/lib/staffDirectory';
 import type { CashSession, Transaction } from '@/types';
 import { useAuthUser } from '@/hooks/useAuthUser';
 import { useStaffDirectory } from '@/hooks/useStaffDirectory';
@@ -1232,7 +1233,7 @@ export default function App({ adminStartup = false }: { adminStartup?: boolean }
     recordStaff('login', user);
   }
 
-  async function commitBonStorno(receipt: Transaction, reason: string, stornoId: string) {
+  async function commitBonStorno(receipt: Transaction, reason: string, password: string, stornoId: string) {
     const session = store.activeSession;
     const employee = currentStaff;
     if (!session || !employee || session.closed) throw new Error('Kasse oder Mitarbeiter nicht mehr aktiv.');
@@ -1255,6 +1256,11 @@ export default function App({ adminStartup = false }: { adminStartup?: boolean }
       employeeName: employee.name, currentCashBalance: currentCash,
       now: Date.now(), stornoId,
     });
+    // Administrators storno without a password; employees must confirm theirs.
+    const needsPassword = employee.role !== 'administrator';
+    if (needsPassword && !(await verifyStaffPassword(employee, password))) {
+      throw new Error('Persönliches Mitarbeiterpasswort ist nicht korrekt.');
+    }
     if (testMode) {
       stornoLedger.addSimulatedRecord(record);
       return record;
@@ -1269,6 +1275,7 @@ export default function App({ adminStartup = false }: { adminStartup?: boolean }
     const posted = await submitStornoOnline({
       stornoId, originalTransactionId: receipt.id, cashSessionId: session.id,
       employeeId: employee.id, reason: reason.trim(),
+      ...(needsPassword ? { employeePassword: password } : {}),
     });
     const verified = await stornoLedger.refresh();
     if (!verified.some((entry) => entry.id === posted.id && entry.originalTransactionId === receipt.id)) {
