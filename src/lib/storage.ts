@@ -42,6 +42,8 @@ export const STORAGE_KEYS = {
   managerCredential: 'pos_manager_credential',
   rootPasswordChanged: 'pos_root_password_changed',
   rootPasswordNoticeDismissed: 'pos_root_password_notice_dismissed',
+  /** 3.47.10: Nur lokal vorhandene Einträge einer Kasse, die ein anderes Gerät in der Cloud abgeschlossen hat (Sicherung). */
+  cloudCloseLeftovers: 'pos_cloud_close_leftovers',
 } as const;
 
 // In test mode, bookings (transactions + cash sessions) are ephemeral:
