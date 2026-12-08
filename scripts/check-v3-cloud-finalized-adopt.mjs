@@ -1,4 +1,4 @@
-// 3.47.10: Gerät hat eine Kasse lokal offen (z. B. Anmeldung eingetragen), ein anderes Gerät hat sie
+// 3.47.9: Gerät hat eine Kasse lokal offen (z. B. Anmeldung eingetragen), ein anderes Gerät hat sie
 // in der Cloud abgeschlossen. Das Gerät muss den Abschluss übernehmen; Lokales wird gesichert.
 import assert from 'node:assert/strict';
 import { adoptCloudFinalized, isCloudFinalized } from '../src/lib/cloudFinalizedAdopt.ts';

@@ -1,7 +1,7 @@
 import type { CashSession } from '../types';
 
 /**
- * 3.47.10: Eine in der Cloud mit Tagesabschluss abgeschlossene Kasse ist endgültig
+ * 3.47.9: Eine in der Cloud mit Tagesabschluss abgeschlossene Kasse ist endgültig
  * (die Datenbank sperrt danach jede Änderung). Hat ein Gerät dieselbe Kasse lokal
  * noch offen – z. B. weil sich dort jemand angemeldet hat, bevor der Abschluss eines
  * anderen Geräts ankam –, übernimmt das Gerät den Cloud-Abschluss.

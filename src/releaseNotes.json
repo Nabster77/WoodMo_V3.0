@@ -1,6 +1,6 @@
 {
-  "version": "3.47.10",
-  "title": "WOODMO Update 3.47.10: Storno für Administratoren ohne Passwort, Tagesabschluss anderer Geräte wird übernommen",
+  "version": "3.47.9",
+  "title": "WOODMO Update 3.47.9: Storno für Administratoren ohne Passwort, Tagesabschluss anderer Geräte wird übernommen",
   "notes": [
     "Ist ein Administrator angemeldet, genügt für ein Storno die Begründung. Normale Mitarbeiter geben weiterhin ihr Passwort ein.",
     "Schließt ein anderes Gerät eine Kasse ab, übernimmt dieses Gerät den Abschluss jetzt auch dann, wenn hier zwischendurch jemand angemeldet war. Die Tagesinfo zählt die Buchungen des Vortags dann nicht mehr mit.",

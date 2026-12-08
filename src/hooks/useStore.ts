@@ -437,7 +437,7 @@ export function useStore() {
       const merged = ss.map((s) => {
         const remote = cloudById.get(s.id);
         if (!remote) return s;
-        // 3.47.10: In der Cloud endgültig abgeschlossen (anderes Gerät) -> Abschluss übernehmen,
+        // 3.47.9: In der Cloud endgültig abgeschlossen (anderes Gerät) -> Abschluss übernehmen,
         // auch wenn das Gerät lokal noch eine Anmeldung o. Ä. eingetragen hat. Die Cloud sperrt diese Kasse
         // ohnehin; lokal Abweichendes wird gesichert statt die Kasse weiter als offen zu führen.
         const adopted = adoptCloudFinalized(s, remote);
