@@ -18,7 +18,7 @@ interface Props {
   cloudReady: boolean;
   cloudError?: string;
   onClose: () => void;
-  onCommit: (receipt: Transaction, reason: string, password: string, id: string) => Promise<StornoRecord>;
+  onCommit: (receipt: Transaction, reason: string, id: string) => Promise<StornoRecord>;
 }
 
 const dateTime = (ts: number) => new Date(ts).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' });
@@ -34,7 +34,6 @@ export function BonlisteDialog({ session, transactions, stornos, staff, currentC
   const selected = newest.find((r) => r.id === selectedId) ?? null;
   const alreadyVoided = selected ? existing.get(selected.id) : undefined;
   const [reason, setReason] = useState('');
-  const [password, setPassword] = useState('');
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -42,13 +41,12 @@ export function BonlisteDialog({ session, transactions, stornos, staff, currentC
   const [idempotencyId, setIdempotencyId] = useState(() => crypto.randomUUID());
 
   const canSubmit = Boolean(selected && available.has(selected.id) && reason.trim().length >= 3 &&
-    reason.trim().length <= 500 && password && !busy && (testMode || online && cloudReady));
+    reason.trim().length <= 500 && !busy && (testMode || online && cloudReady));
 
   const select = (receipt: Transaction) => {
     if (busy) return;
     setSelectedId(receipt.id);
     setReason('');
-    setPassword('');
     setConfirming(false);
     setCompleted(null);
     setError('');
@@ -64,7 +62,6 @@ export function BonlisteDialog({ session, transactions, stornos, staff, currentC
         reason, employeeId: staff.id, employeeName: staff.name,
         currentCashBalance, now: Date.now(), stornoId: idempotencyId,
       });
-      if (!password.trim()) throw new Error('Bitte das persönliche Mitarbeiterpasswort eingeben.');
       if (!online && !testMode) throw new Error('Ein Storno ist ohne Cloud-Verbindung nicht möglich.');
       if (!cloudReady && !testMode) throw new Error(cloudError || 'Storno-Dienst derzeit nicht freigegeben.');
       setConfirming(true);
@@ -78,9 +75,8 @@ export function BonlisteDialog({ session, transactions, stornos, staff, currentC
     setBusy(true);
     setError('');
     try {
-      const confirmed = await onCommit(selected, reason.trim(), password, idempotencyId);
+      const confirmed = await onCommit(selected, reason.trim(), idempotencyId);
       setCompleted(confirmed);
-      setPassword('');
       setConfirming(false);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Storno nicht bestätigt. Im Journal prüfen.');
@@ -181,11 +177,6 @@ export function BonlisteDialog({ session, transactions, stornos, staff, currentC
                     <textarea rows={2} value={reason} maxLength={500}
                       onChange={(event) => { setReason(event.target.value); setConfirming(false); setError(''); }}
                       className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2 text-sm text-gray-900 dark:border-slate-600 dark:bg-slate-900 dark:text-white" />
-                  </label>
-                  <label className="block text-xs font-semibold">Persönliches Mitarbeiterpasswort zur Bestätigung
-                    <input type="password" autoComplete="off" value={password}
-                      onChange={(event) => { setPassword(event.target.value); setConfirming(false); setError(''); }}
-                      className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2 text-base text-gray-900 dark:border-slate-600 dark:bg-slate-900 dark:text-white" />
                   </label>
                   <p className="text-xs text-slate-600 dark:text-slate-300">
                     Gegenbuchung: {formatCurrency(-selected.total)} {selected.paymentMethod === 'cash'

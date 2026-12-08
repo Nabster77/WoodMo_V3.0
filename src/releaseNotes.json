@@ -1,8 +1,8 @@
 {
-  "version": "3.47.8",
-  "title": "WOODMO Update 3.47.8: Speicher-Notfallkürzung",
+  "version": "3.47.9",
+  "title": "WOODMO Update 3.47.9: Storno ohne Passwort",
   "notes": [
-    "Ist der Browserspeicher trotz Kürzung voll (sehr umsatzstarke Tage), speichert das Tablet lokal nur noch offene Kassen, heute und die Buchungen der letzten zwei Tage. So bleibt die offene Kasse nach einem Neustart erhalten.",
-    "Cloud, Buchungen, Kassenbestände und Tagesabschlüsse bleiben unverändert."
+    "Beim Stornieren eines Bons ist keine Passwort-Eingabe mehr nötig. Es genügt die Begründung (Pflicht, mindestens 3 Zeichen), dann Storno prüfen und im zweiten Schritt bestätigen.",
+    "Ohne Begründung ist kein Storno möglich. Buchungen, Kassenbestände und Tagesabschlüsse bleiben unverändert."
   ]
 }
