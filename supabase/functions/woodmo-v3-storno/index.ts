@@ -1,6 +1,7 @@
 /**
  * WOODMO V3 - audited storno gateway. Not yet deployed.
- * Requires Supabase user JWT + freshly re-entered personal staff password.
+ * Requires Supabase user JWT + an active staff member. Administrators need no
+ * password (3.47.9); employees must re-enter their personal password.
  * Database write is delegated to a service-role-only transactional RPC.
  */
 import { createClient } from 'npm:@supabase/supabase-js@2.57.4';
@@ -100,8 +101,7 @@ Deno.serve(async (request) => {
   if (!UUID.test(id) || !UUID.test(employeeId) ||
       !sessionId || sessionId.length > 128 ||
       !receiptId || receiptId.length > 128 ||
-      reason.length < 3 || reason.length > 500 ||
-      !password || password.length > 256) {
+      reason.length < 3 || reason.length > 500 || password.length > 256) {
     return reply(400, { error: 'Storno-ID, Mitarbeiter, Originalbon, Grund oder Passwort ungültig.' });
   }
 
@@ -123,7 +123,12 @@ Deno.serve(async (request) => {
   } | undefined;
 
   if (!staffRow || staffRow.deleted || !staff?.active ||
-      (staff.role !== 'administrator' && staff.role !== 'employee') ||
+      (staff.role !== 'administrator' && staff.role !== 'employee')) {
+    return reply(403, { error: 'Mitarbeiter nicht aktiv oder nicht berechtigt.' });
+  }
+  // Administrators storno without a password; employees must prove theirs.
+  // The role is read from the server-side staff row, never from the request.
+  if (staff.role !== 'administrator' &&
       !(await verifyExistingStaffPassword(password, staff.passwordSalt ?? null, staff.passwordHash ?? null))) {
     return reply(403, { error: 'Mitarbeiter oder persönliches Passwort nicht bestätigt.' });
   }

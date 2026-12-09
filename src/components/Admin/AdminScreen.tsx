@@ -684,9 +684,6 @@ function ProductManager({ categories, products, onAddProduct, onUpdateProduct, o
     <div>
       <div className="mb-3 flex items-center justify-between gap-2">
         <h3 className="text-lg font-bold text-gray-900 dark:text-gray-100">Artikel verwalten</h3>
-        <button onClick={() => setCreating(true)} className="flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white shadow-md transition hover:bg-blue-700 active:scale-95">
-          <Plus className="h-4 w-4" /> Neuer Artikel
-        </button>
       </div>
 
       {/* Global pfand settings */}
@@ -757,6 +754,10 @@ function ProductManager({ categories, products, onAddProduct, onUpdateProduct, o
           className={`rounded-lg px-3 py-2 text-sm font-semibold ${dragEnabled ? 'bg-blue-600 text-white' : 'bg-gray-200 text-gray-700 dark:bg-gray-800 dark:text-gray-200'}`}>
           {dragEnabled ? '✓ Verschieben aktiv' : 'Kacheln verschieben'}
         </button>
+        {/* 3.47.9: „Neuer Artikel“ direkt neben „Kacheln verschieben“; übernimmt die gewählte Warengruppe. */}
+        <button type="button" onClick={() => setCreating(true)} className="flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-2 text-sm font-semibold text-white shadow-md transition hover:bg-blue-700 active:scale-95">
+          <Plus className="h-4 w-4" /> Neuer Artikel
+        </button>
       </div>
       <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
         {filtered.map((product) => {
@@ -780,7 +781,7 @@ function ProductManager({ categories, products, onAddProduct, onUpdateProduct, o
                   {product.hasIndividualPrice && <Euro className="ml-1 inline h-3.5 w-3.5 text-amber-500" />}
                 </p>
                 <p className="text-xs text-gray-500 dark:text-gray-400">
-                  {product.hasIndividualPrice ? 'Individueller Preis' : <>F: {formatCurrency(product.prices.Friedrichshafen)} · B: {formatCurrency(product.prices.Bregenz)}</>}
+                  {product.hasIndividualPrice ? 'Individueller Preis' : product.onlyLocation === 'Friedrichshafen' ? <>Nur F: {formatCurrency(product.prices.Friedrichshafen)}</> : product.onlyLocation === 'Bregenz' ? <>Nur B: {formatCurrency(product.prices.Bregenz)}</> : <>F: {formatCurrency(product.prices.Friedrichshafen)} · B: {formatCurrency(product.prices.Bregenz)}</>}
                   {' · '}{cat?.name ?? '—'}
                 </p>
               </div>
@@ -800,6 +801,7 @@ function ProductManager({ categories, products, onAddProduct, onUpdateProduct, o
       {(creating || editing) && (
         <ProductModal
           product={editing}
+          defaultCategoryId={filterCat || undefined}
           categories={categories}
           pfandSettings={pfandSettings}
           onSave={(data) => {
@@ -823,15 +825,17 @@ function ProductManager({ categories, products, onAddProduct, onUpdateProduct, o
   );
 }
 
-function ProductModal({ product, categories, pfandSettings, onSave, onClose }: {
+function ProductModal({ product, defaultCategoryId, categories, pfandSettings, onSave, onClose }: {
   product: Product | null;
+  /** 3.47.9: Bei „Neuer Artikel“ die in der Liste gewählte Warengruppe vorbelegen. */
+  defaultCategoryId?: string;
   categories: Category[];
   pfandSettings: PfandSettings;
   onSave: (data: Omit<Product, 'id'>) => void;
   onClose: () => void;
 }) {
   const [name, setName] = useState(product?.name ?? '');
-  const [categoryId, setCategoryId] = useState(product?.categoryId ?? categories[0]?.id ?? '');
+  const [categoryId, setCategoryId] = useState(product?.categoryId ?? (defaultCategoryId && categories.some((c) => c.id === defaultCategoryId) ? defaultCategoryId : undefined) ?? categories[0]?.id ?? '');
   const [imageUrl, setImageUrl] = useState(product?.imageUrl ?? '');
   const [taxClass, setTaxClass] = useState<TaxClass>(product?.taxClass ?? 'standard');
   const [available, setAvailable] = useState(product?.available ?? true);
@@ -840,6 +844,7 @@ function ProductModal({ product, categories, pfandSettings, onSave, onClose }: {
   const [hasIndividualPrice, setHasIndividualPrice] = useState(product?.hasIndividualPrice ?? false);
   const [priceF, setPriceF] = useState(String(product?.prices.Friedrichshafen ?? ''));
   const [priceB, setPriceB] = useState(String(product?.prices.Bregenz ?? ''));
+  const [onlyLocation, setOnlyLocation] = useState<Location | ''>(product?.onlyLocation ?? '');
   const [priceErrors, setPriceErrors] = useState<Partial<Record<Location, string>>>({});
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState('');
@@ -879,12 +884,15 @@ function ProductModal({ product, categories, pfandSettings, onSave, onClose }: {
       const rF = parsePriceInput(priceF);
       const rB = parsePriceInput(priceB);
       const errors: Partial<Record<Location, string>> = {};
-      if (!rF.ok) errors.Friedrichshafen = rF.error;
-      if (!rB.ok) errors.Bregenz = rB.error;
+      // 3.47.9: Bei „nur an einem Standort“ ist der Preis des anderen Standorts nicht nötig.
+      const needF = onlyLocation !== 'Bregenz';
+      const needB = onlyLocation !== 'Friedrichshafen';
+      if (needF && !rF.ok) errors.Friedrichshafen = rF.error;
+      if (needB && !rB.ok) errors.Bregenz = rB.error;
       setPriceErrors(errors);
-      if (!rF.ok || !rB.ok) return;
-      pF = rF.value;
-      pB = rB.value;
+      if ((needF && !rF.ok) || (needB && !rB.ok)) return;
+      pF = rF.ok ? rF.value : 0;
+      pB = rB.ok ? rB.value : 0;
     }
     const pfandF = isPfandArticle ? pfandSettings.Friedrichshafen : 0;
     const pfandB = isPfandArticle ? pfandSettings.Bregenz : 0;
@@ -895,6 +903,7 @@ function ProductModal({ product, categories, pfandSettings, onSave, onClose }: {
       prices: { Friedrichshafen: pF, Bregenz: pB },
       pfand: { Friedrichshafen: pfandF, Bregenz: pfandB },
       sortOrder: product?.sortOrder ?? 0,
+      onlyLocation: onlyLocation || undefined,
     });
   }
 
@@ -940,11 +949,20 @@ function ProductModal({ product, categories, pfandSettings, onSave, onClose }: {
 
           {/* Location-based prices */}
           <div className={`rounded-xl p-3 dark:bg-gray-900/40 ${hasIndividualPrice ? 'bg-amber-50 dark:bg-amber-900/20' : 'bg-gray-50'}`}>
+            <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-400">Verkauf an</p>
+            <div className="mb-3 flex flex-wrap gap-1.5">
+              {([['', 'Beiden Standorten'], ['Friedrichshafen', 'Nur Friedrichshafen'], ['Bregenz', 'Nur Bregenz']] as const).map(([value, label]) => (
+                <button key={label} type="button" onClick={() => { setOnlyLocation(value); setPriceErrors({}); }}
+                  className={`rounded-lg border px-2.5 py-1.5 text-xs font-semibold ${onlyLocation === value ? 'border-blue-600 bg-blue-600 text-white' : 'border-gray-200 bg-white text-gray-700 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200'}`}>
+                  {label}
+                </button>
+              ))}
+            </div>
             <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-400">Preise nach Standort</p>
             {hasIndividualPrice ? (
               <p className="text-sm text-amber-700 dark:text-amber-400">Der Preis wird an der Kasse individuell eingegeben — z.B. für Holzbretter oder nach Gewicht.</p>
             ) : (
-              LOCATIONS.map((loc) => {
+              LOCATIONS.filter((loc) => !onlyLocation || onlyLocation === loc).map((loc) => {
                 const priceVal = loc === 'Friedrichshafen' ? priceF : priceB;
                 const setPrice = loc === 'Friedrichshafen' ? setPriceF : setPriceB;
                 const error = priceErrors[loc];

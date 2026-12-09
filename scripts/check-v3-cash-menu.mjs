@@ -78,7 +78,7 @@ assert(open.includes('if (openingBusy || !selectedStaff || !staffAuthenticated) 
   open.includes('if (!existingSession && !canOpenWithBalance) return;') &&
   open.includes('await onSave(location, parsedOpeningBalance);'),
   'Re-login and cash opening await the confirmed handler without jumping Home');
-assert(pos.includes('if (!activeSession) { const ok = await onOpenCash(loc, bal); if (!ok) return false; }') &&
+assert(pos.includes('if (!activeSession || activeSession.location !== loc) {') && pos.includes('const ok = await onOpenCash(loc, bal); if (!ok) return false; }') &&
   pos.includes('setShowOpenDialog(false); return true;'),
   'Re-login does not open a new session; failed cloud preflight keeps login dialog open');
 assert(open.includes("existingSession ? 'Mitarbeiter anmelden' : 'Kasseneröffnung'"));

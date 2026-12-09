@@ -170,7 +170,7 @@ export function buildImportPlan(sheets: SheetRows, base: LocalCatalog, archive: 
   const names = new Set<string>();
   const uniqueName = (key: string) => { if (names.has(key)) throw new Error('Doppelter Name innerhalb derselben Warengruppe.'); names.add(key); };
   const catName = (id: unknown) => [...next.categories, ...base.categories].find(c => c.id === id)?.name ?? String(id ?? '—');
-  const label: Record<string, string> = { name: 'Name', categoryId: 'Warengruppe', prices: 'Preis', taxRates: 'Steuer', taxClass: 'Steuerklasse', available: 'Verfügbar', sortOrder: 'Sortierung', hasShot: 'Schuss', pfand: 'Pfand', isPfandArticle: 'Pfandartikel', hasIndividualPrice: 'Preisart', shotPrices: 'Schusspreise', imageUrl: 'Bild', price: 'Preis', spiritType: 'Kennzeichnung', color: 'Farbe', icon: 'Symbol' };
+  const label: Record<string, string> = { name: 'Name', categoryId: 'Warengruppe', prices: 'Preis', taxRates: 'Steuer', taxClass: 'Steuerklasse', available: 'Verfügbar', sortOrder: 'Sortierung', hasShot: 'Schuss', pfand: 'Pfand', isPfandArticle: 'Pfandartikel', hasIndividualPrice: 'Preisart', shotPrices: 'Schusspreise', imageUrl: 'Bild', price: 'Preis', spiritType: 'Kennzeichnung', onlyLocation: 'Nur Standort', color: 'Farbe', icon: 'Symbol' };
   const tagOf: Record<string, string> = { name: 'Name', categoryId: 'Gruppe', prices: 'Preis', price: 'Preis' };
   const show = (k: string, v: unknown) => v === undefined ? '—' : k === 'spiritType' ? spiritLabel(v as Product['spiritType']) : k === 'categoryId' ? catName(v) : k === 'prices' && v && typeof v === 'object' ? Object.values(v as Record<string, number>).join(' / ') : stableStringify(v).replace(/^"|"$/g, '');
   function record(kind: string, value: {id: string; name?: string}, before: unknown, image?: string) {
@@ -181,6 +181,7 @@ export function buildImportPlan(sheets: SheetRows, base: LocalCatalog, archive: 
     const diff: [string, unknown][] = Object.entries(value).filter(([k, v]) => stableStringify(v) !== stableStringify(old?.[k]));
     // A removed Kennzeichnung must also appear in the preview.
     if (old?.spiritType !== undefined && !('spiritType' in value)) diff.push(['spiritType', undefined]);
+    if (old?.onlyLocation !== undefined && !('onlyLocation' in value)) diff.push(['onlyLocation', undefined]);
     const changes = diff.map(([k, v]) => `${label[k] ?? k}: ${show(k, old?.[k])} → ${show(k, v)}`);
     const tags = [...new Set(diff.map(([k]) => tagOf[k]).filter(Boolean))];
     plan.rows.push({id: value.id, kind, name: value.name ?? value.id, status: !before ? 'neu' : changes.length || image ? 'geändert' : 'unverändert', changes, image, tags: !before ? ['neu'] : tags});
@@ -299,6 +300,13 @@ export function buildImportPlan(sheets: SheetRows, base: LocalCatalog, archive: 
         if (hasField(r, 'Kennzeichnung')) {
           const kind = spiritType(r.Kennzeichnung);
           if (kind) p.spiritType = kind; else delete p.spiritType;
+        }
+        // 3.47.9: „Nur Standort“ ändert sich nur, wenn die Spalte vorhanden ist.
+        if (hasField(r, 'Nur Standort')) {
+          const only = text(r['Nur Standort']);
+          if (only === 'Friedrichshafen' || only === 'Bregenz') p.onlyLocation = only;
+          else if (!only) delete p.onlyLocation;
+          else throw new Error(`Nur Standort: Bitte „Friedrichshafen“, „Bregenz“ oder eine leere Zelle verwenden (gefunden „${only}“).`);
         }
         const imageUrl = text(r.Bild);
         // The exported Bild column only fills gaps. An existing real image is never reverted by an
@@ -488,7 +496,7 @@ export async function exportWorkbook(catalog: LocalCatalog): Promise<ArrayBuffer
   const headers = ['Produktname App', 'VK', 'Warengruppe', 'Preis fix / individuell',
     'Steuer DE in %', 'Steuer AT in %', 'Schuss', 'Pfand',
     'ID', 'VK DE', 'VK AT', 'Pfand DE', 'Pfand AT', 'Verfügbar',
-    'Sortierung', 'Bild', 'Steuerklasse', 'Schusspreise', 'Kennzeichnung'];
+    'Sortierung', 'Bild', 'Steuerklasse', 'Schusspreise', 'Kennzeichnung', 'Nur Standort'];
   const rows: unknown[][] = [
     ['Artikel_Verkaufspreise_2026'],
     ['', 'Pfand'],
@@ -504,7 +512,7 @@ export async function exportWorkbook(catalog: LocalCatalog): Promise<ArrayBuffer
       p.hasShot ? 'x' : '', p.isPfandArticle ? 'x' : '',
       p.id, p.prices.Friedrichshafen, p.prices.Bregenz,
       p.pfand.Friedrichshafen, p.pfand.Bregenz, p.available,
-      p.sortOrder, p.imageUrl, p.taxClass, JSON.stringify(p.shotPrices ?? {}), spiritLabel(p.spiritType)
+      p.sortOrder, p.imageUrl, p.taxClass, JSON.stringify(p.shotPrices ?? {}), spiritLabel(p.spiritType), p.onlyLocation ?? ''
     ])
   ];
   const sheet = add('Preisliste', rows);

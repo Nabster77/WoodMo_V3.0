@@ -83,6 +83,8 @@ export interface Product {
   pfand: Record<Location, number>;
   /** Kennzeichnung auf der Kachel (Excel-Spalte „Kennzeichnung“): Likör oder Schnaps. */
   spiritType?: 'likoer' | 'schnaps';
+  /** 3.47.9: Nur an diesem Standort verkaufen. Fehlt die Angabe, an beiden Standorten. */
+  onlyLocation?: Location;
 }
 
 export interface CartItem {

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { soldAt } from '@/lib/productLocation';
 import type { CartItem, Category, CashSession, Product, Transaction, ShotOption, Location, PfandSettings, StaffSecurityQuestion, StaffUser } from '@/types';
 import { ProductTile } from './ProductTile';
 import { CartItemRow } from './CartItemRow';
@@ -379,7 +380,7 @@ export function POSScreen({
   const favoritesActive = activeCat === FAVORITES_ID && !search.trim();
 
   const visibleProducts = useMemo(() => {
-    let list = products.filter((p) => p.available);
+    let list = products.filter((p) => p.available && soldAt(p, currentLocation));
     if (search.trim()) {
       list = list.filter((p) => p.name.toLowerCase().includes(search.trim().toLowerCase()));
     } else if (activeCat === FAVORITES_ID) {
@@ -400,9 +401,10 @@ export function POSScreen({
       : sortMode === 'desc'
         ? (a, b) => kindRank(a) - kindRank(b) || b.name.localeCompare(a.name, 'de', { sensitivity: 'base' })
         : (a, b) => a.sortOrder - b.sortOrder);
-  }, [products, activeCat, search, sortMode, favoriteIds, favoriteEdit, favoriteEditShown]);
+  }, [products, currentLocation, activeCat, search, sortMode, favoriteIds, favoriteEdit, favoriteEditShown]);
 
   function addToCart(product: Product, shot: ShotOption | null = null, customPrice?: number) {
+    if (!soldAt(product, currentLocation)) return;
     const basePrice = customPrice !== undefined ? customPrice : product.prices[currentLocation];
     const unitPrice = basePrice + (shot?.price ?? 0);
     const unitPfand = product.pfand[currentLocation];
@@ -823,7 +825,7 @@ export function POSScreen({
 
       {/* Dialogs */}
       {showOpenDialog && (
-        <CashOpeningDialog existingSession={activeSession} openSessions={openSessionsByLocation} onContinueAt={(loc) => { onContinueSessionAt?.(loc); setShowOpenDialog(false); }} onSave={async (loc, bal) => { if (!activeSession) { const ok = await onOpenCash(loc, bal); if (!ok) return false; } setShowOpenDialog(false); return true; }} onClose={() => { setShowOpenDialog(false); onHeaderActionConsumed?.(); onHome?.(); }} defaultLocation={currentLocation} staffUsers={staffUsers} currentStaff={currentStaff} online={online} lastStaffId={lastStaffId} onStaffAuthenticated={onStaffAuthenticated} onSetInitialCredentials={onSetInitialCredentials} onConfigureSecurity={onConfigureStaffSecurity} onResetStaffPassword={onResetStaffPassword} openingBalanceSuggestions={openingBalanceSuggestions} openingBalanceDates={openingBalanceDates} />
+        <CashOpeningDialog existingSession={activeSession} openSessions={openSessionsByLocation} onContinueAt={(loc) => { onContinueSessionAt?.(loc); setShowOpenDialog(false); }} onSave={async (loc, bal) => { if (!activeSession || activeSession.location !== loc) { /* 3.47.9: anderer Standort gewählt -> dort wirklich eröffnen (vorher blieb still die alte Kasse aktiv) */ const ok = await onOpenCash(loc, bal); if (!ok) return false; } setShowOpenDialog(false); return true; }} onClose={() => { setShowOpenDialog(false); onHeaderActionConsumed?.(); onHome?.(); }} defaultLocation={currentLocation} staffUsers={staffUsers} currentStaff={currentStaff} online={online} lastStaffId={lastStaffId} onStaffAuthenticated={onStaffAuthenticated} onSetInitialCredentials={onSetInitialCredentials} onConfigureSecurity={onConfigureStaffSecurity} onResetStaffPassword={onResetStaffPassword} openingBalanceSuggestions={openingBalanceSuggestions} openingBalanceDates={openingBalanceDates} />
       )}
       {showCorrection && activeSession && (
         <CashCorrectionDialog session={activeSession} currentCashBalance={currentCashBalance} onSave={(amt, reason) => { onCorrectOpening(amt, reason); setShowCorrection(false); }} onClose={() => setShowCorrection(false)} />

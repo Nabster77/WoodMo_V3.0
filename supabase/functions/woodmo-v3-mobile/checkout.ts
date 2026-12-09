@@ -12,6 +12,13 @@ export interface CatalogProduct {
   id: string; name: string; categoryId: string; taxClass: TaxClass; taxRates?: Record<Loc, number>;
   available: boolean; sortOrder: number; hasShot: boolean; hasIndividualPrice?: boolean; isPfandArticle?: boolean;
   prices: Record<Loc, number>; pfand: Record<Loc, number>; spiritType?: 'likoer' | 'schnaps';
+  /** 3.47.9: nur an diesem Standort verkaufen. */
+  onlyLocation?: Loc;
+}
+
+/** 3.47.9: Wird der Artikel an diesem Standort verkauft? (ohne Angabe: an beiden) */
+export function soldAtLocation(product: Pick<CatalogProduct, 'onlyLocation'>, location: Loc): boolean {
+  return !product.onlyLocation || product.onlyLocation === location;
 }
 export interface ShotOpt { id: string; name: string; price: number; locationPrices?: Partial<Record<Loc, number>> }
 export interface SaleLine { productId: string; quantity: number; shots: string[] }
@@ -62,7 +69,7 @@ export function resolveLines(lines: SaleLine[], products: Map<string, CatalogPro
   const out: ResolvedLine[] = [];
   for (const line of lines) {
     const product = products.get(line.productId);
-    if (!product || !product.available) throw new Error('Artikel nicht (mehr) verfügbar. Bitte Katalog neu laden.');
+    if (!product || !product.available || !soldAtLocation(product, location)) throw new Error('Artikel nicht (mehr) verfügbar. Bitte Katalog neu laden.');
     if (product.hasIndividualPrice) throw new Error(`„${product.name}“ hat einen freien Preis und geht nur am Tablet.`);
     if (!Number.isInteger(line.quantity) || line.quantity < 1 || line.quantity > 99) throw new Error('Menge ungültig (1–99).');
     if (!Array.isArray(line.shots) || line.shots.length > 8) throw new Error('Schussangabe ungültig.');
