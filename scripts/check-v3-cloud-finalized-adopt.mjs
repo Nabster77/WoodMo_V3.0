@@ -5,6 +5,9 @@ import { adoptCloudFinalized, isCloudFinalized } from '../src/lib/cloudFinalized
 import { buildDayOverview } from '../src/lib/dayOverview.ts';
 
 const t = (d, h, m) => new Date(2026, 11, d, h, m).getTime();
+// Die Tagesansicht vergleicht mit „heute“ (Date.now). Damit der Test an jedem Tag gleich läuft,
+// wird die Uhr fest auf den 08.12.2026, 21:00 gestellt (Fehler im Nachtlauf 09.12.: Test hing vom Datum ab).
+Date.now = () => t(8, 21, 0);
 const base = { location: 'Bregenz', date: '2026-12-07', entries: [], corrections: [], openingBalance: 600.5, discarded: false };
 const cloudOld = {
   ...base, id: 'old', openedAt: t(7, 10, 29), closed: true, closedAt: t(8, 10, 8),
