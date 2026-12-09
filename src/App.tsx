@@ -1256,9 +1256,7 @@ export default function App({ adminStartup = false }: { adminStartup?: boolean }
       employeeName: employee.name, currentCashBalance: currentCash,
       now: Date.now(), stornoId,
     });
-    // Administrators storno without a password; employees must confirm theirs.
-    const needsPassword = employee.role !== 'administrator';
-    if (needsPassword && !(await verifyStaffPassword(employee, password))) {
+    if (!(await verifyStaffPassword(employee, password))) {
       throw new Error('Persönliches Mitarbeiterpasswort ist nicht korrekt.');
     }
     if (testMode) {
@@ -1274,8 +1272,7 @@ export default function App({ adminStartup = false }: { adminStartup?: boolean }
     // generation, original, last-five, cash coverage and duplicates under lock.
     const posted = await submitStornoOnline({
       stornoId, originalTransactionId: receipt.id, cashSessionId: session.id,
-      employeeId: employee.id, reason: reason.trim(),
-      ...(needsPassword ? { employeePassword: password } : {}),
+      employeeId: employee.id, employeePassword: password, reason: reason.trim(),
     });
     const verified = await stornoLedger.refresh();
     if (!verified.some((entry) => entry.id === posted.id && entry.originalTransactionId === receipt.id)) {

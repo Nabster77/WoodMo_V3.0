@@ -18,7 +18,6 @@ interface Props {
   cloudReady: boolean;
   cloudError?: string;
   onClose: () => void;
-  /** password is '' for administrators (no password needed), required for employees. */
   onCommit: (receipt: Transaction, reason: string, password: string, id: string) => Promise<StornoRecord>;
 }
 
@@ -34,7 +33,6 @@ export function BonlisteDialog({ session, transactions, stornos, staff, currentC
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const selected = newest.find((r) => r.id === selectedId) ?? null;
   const alreadyVoided = selected ? existing.get(selected.id) : undefined;
-  const needsPassword = staff.role !== 'administrator';
   const [reason, setReason] = useState('');
   const [password, setPassword] = useState('');
   const [confirming, setConfirming] = useState(false);
@@ -44,7 +42,7 @@ export function BonlisteDialog({ session, transactions, stornos, staff, currentC
   const [idempotencyId, setIdempotencyId] = useState(() => crypto.randomUUID());
 
   const canSubmit = Boolean(selected && available.has(selected.id) && reason.trim().length >= 3 &&
-    reason.trim().length <= 500 && (!needsPassword || Boolean(password)) && !busy && (testMode || online && cloudReady));
+    reason.trim().length <= 500 && password && !busy && (testMode || online && cloudReady));
 
   const select = (receipt: Transaction) => {
     if (busy) return;
@@ -66,7 +64,7 @@ export function BonlisteDialog({ session, transactions, stornos, staff, currentC
         reason, employeeId: staff.id, employeeName: staff.name,
         currentCashBalance, now: Date.now(), stornoId: idempotencyId,
       });
-      if (needsPassword && !password.trim()) throw new Error('Bitte das persönliche Mitarbeiterpasswort eingeben.');
+      if (!password.trim()) throw new Error('Bitte das persönliche Mitarbeiterpasswort eingeben.');
       if (!online && !testMode) throw new Error('Ein Storno ist ohne Cloud-Verbindung nicht möglich.');
       if (!cloudReady && !testMode) throw new Error(cloudError || 'Storno-Dienst derzeit nicht freigegeben.');
       setConfirming(true);
@@ -80,7 +78,7 @@ export function BonlisteDialog({ session, transactions, stornos, staff, currentC
     setBusy(true);
     setError('');
     try {
-      const confirmed = await onCommit(selected, reason.trim(), needsPassword ? password : '', idempotencyId);
+      const confirmed = await onCommit(selected, reason.trim(), password, idempotencyId);
       setCompleted(confirmed);
       setPassword('');
       setConfirming(false);
@@ -184,11 +182,11 @@ export function BonlisteDialog({ session, transactions, stornos, staff, currentC
                       onChange={(event) => { setReason(event.target.value); setConfirming(false); setError(''); }}
                       className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2 text-sm text-gray-900 dark:border-slate-600 dark:bg-slate-900 dark:text-white" />
                   </label>
-                  {needsPassword && <label className="block text-xs font-semibold">Persönliches Mitarbeiterpasswort zur Bestätigung
+                  <label className="block text-xs font-semibold">Persönliches Mitarbeiterpasswort zur Bestätigung
                     <input type="password" autoComplete="off" value={password}
                       onChange={(event) => { setPassword(event.target.value); setConfirming(false); setError(''); }}
                       className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2 text-base text-gray-900 dark:border-slate-600 dark:bg-slate-900 dark:text-white" />
-                  </label>}
+                  </label>
                   <p className="text-xs text-slate-600 dark:text-slate-300">
                     Gegenbuchung: {formatCurrency(-selected.total)} {selected.paymentMethod === 'cash'
                       ? 'Bargeld (nur bei ausreichendem Kassenbestand)'

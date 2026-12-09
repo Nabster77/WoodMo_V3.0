@@ -12,7 +12,6 @@ import { keyOf, mergeById, PFAND_SETTING_ID, type CatalogKind, type CatalogRow }
 import type { TaxClass } from '@/types';
 import { DEFAULT_SHOTS, SHOT_CATEGORY_ID, SHOT_SETTING_ID, normalizeCategories, validShots } from '@/lib/shotCatalog';
 import { selectTransactionsToKeep, selectSessionsToKeep } from '@/lib/historyTrim';
-import { adoptCloudFinalized, type LocalOnlyLeftover } from '@/lib/cloudFinalizedAdopt';
 
 function uid(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
@@ -433,20 +432,9 @@ export function useStore() {
       const localIds = new Set(ss.map((s) => s.id));
       const pending = new Set(cloud.pendingSessionIds ?? []);
       let changed = false;
-      const leftovers: LocalOnlyLeftover[] = [];
       const merged = ss.map((s) => {
         const remote = cloudById.get(s.id);
-        if (!remote) return s;
-        // 3.47.9: In der Cloud endgültig abgeschlossen (anderes Gerät) -> Abschluss übernehmen,
-        // auch wenn das Gerät lokal noch eine Anmeldung o. Ä. eingetragen hat. Die Cloud sperrt diese Kasse
-        // ohnehin; lokal Abweichendes wird gesichert statt die Kasse weiter als offen zu führen.
-        const adopted = adoptCloudFinalized(s, remote);
-        if (adopted) {
-          if (adopted.leftover) leftovers.push(adopted.leftover);
-          changed = true;
-          return adopted.session;
-        }
-        if (pending.has(s.id)) return s;
+        if (!remote || pending.has(s.id)) return s;
         if (s.closed && !remote.dailyCloseReceiptNumber) return s;
         // Never erase local cash movements that have not reached the cloud,
         // even when enqueueing the corresponding outbox entry is still pending.
@@ -462,11 +450,6 @@ export function useStore() {
         changed = true;
         return remote;
       });
-      if (leftovers.length) {
-        const saved = loadJSON<LocalOnlyLeftover[]>(STORAGE_KEYS.cloudCloseLeftovers, []);
-        const ids = new Set(leftovers.map((item) => item.sessionId));
-        saveJSON(STORAGE_KEYS.cloudCloseLeftovers, [...saved.filter((item) => !ids.has(item.sessionId)), ...leftovers].slice(-50));
-      }
       const added = cloud.cashSessions.filter((s) => !localIds.has(s.id));
       if (!changed && added.length === 0) return ss;
       return [...merged, ...added];
