@@ -1,9 +1,10 @@
 {
   "version": "3.47.9",
-  "title": "WOODMO Update 3.47.9: Storno für Administratoren ohne Passwort, Tagesabschluss anderer Geräte wird übernommen",
+  "title": "WOODMO Update 3.47.9: Storno für Administratoren ohne Passwort, Tagesabschluss anderer Geräte, Artikel nur an einem Standort",
   "notes": [
     "Ist ein Administrator angemeldet, genügt für ein Storno die Begründung. Normale Mitarbeiter geben weiterhin ihr Passwort ein.",
     "Schließt ein anderes Gerät eine Kasse ab, übernimmt dieses Gerät den Abschluss jetzt auch dann, wenn hier zwischendurch jemand angemeldet war. Die Tagesinfo zählt die Buchungen des Vortags dann nicht mehr mit.",
+    "Neu beim Artikel: „Verkauf an“ beiden Standorten, nur Friedrichshafen oder nur Bregenz. Ein solcher Artikel erscheint nur am gewählten Standort (Tablet, PC und Handykasse); der Preis des anderen Standorts muss nicht ausgefüllt werden.",
     "Buchungen, Kassenbestände und Tagesabschlüsse bleiben unverändert."
   ]
 }

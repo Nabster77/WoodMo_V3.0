@@ -208,6 +208,27 @@ try {
   console.log('KENNZEICHNUNG: Likör/Schnaps importieren, behalten, entfernen, Rundreise Export/Import bestanden.');
 }
 
+// 3.47.9: Spalte „Nur Standort“ (z. B. Glühwein-Deal nur in Friedrichshafen).
+{
+  const H=['Produktname App','VK 2026','Warengruppe','Preis durch Mitarbeiter oder fix','Steuer DE in %','Steuer AT in %'];
+  const p=buildImportPlan({T:[[...H,'Nur Standort'],['Glühwein-Deal',5,'Getränke','fix',19,20,'Friedrichshafen'],['Tee',3,'Getränke','fix',19,20,'']]},base);
+  assert.deepEqual(p.errors,[]);
+  const deal=p.next.products.find(x=>x.name==='Glühwein-Deal')!;
+  assert.equal(deal.onlyLocation,'Friedrichshafen'); assert.equal('onlyLocation' in p.next.products.find(x=>x.name==='Tee')!,false);
+  const cur:LocalCatalog={...base,products:p.next.products,categories:p.next.categories};
+  const keep=buildImportPlan({T:[[...H,'ID'],['Glühwein-Deal',5,'Getränke','fix',19,20,deal.id]]},cur);
+  assert.equal(keep.next.products.find(x=>x.id===deal.id)!.onlyLocation,'Friedrichshafen','Excel ohne Spalte behält die Einstellung');
+  const clear=buildImportPlan({T:[[...H,'ID','Nur Standort'],['Glühwein-Deal',5,'Getränke','fix',19,20,deal.id,'']]},cur);
+  assert.equal('onlyLocation' in clear.next.products.find(x=>x.id===deal.id)!,false);
+  assert(clear.rows.find(r=>r.id===deal.id)!.changes.some(c=>c.startsWith('Nur Standort:')),'Entfernen steht in der Vorschau');
+  assert(buildImportPlan({T:[[...H,'Nur Standort'],['X',5,'Getränke','fix',19,20,'Wien']]},base).errors.some(e=>e.includes('Nur Standort')));
+  const again=buildImportPlan(await readWorkbook(await exportWorkbook(cur)),cur);
+  assert.deepEqual(again.errors,[]);
+  assert.equal(again.next.products.find(x=>x.id===deal.id)!.onlyLocation,'Friedrichshafen');
+  assert.equal(again.rows.filter(r=>r.kind==='Artikel' && r.status!=='unverändert').length,0,'Rundreise ohne Änderung');
+  console.log('NUR STANDORT: importieren, behalten, entfernen, Rundreise Export/Import bestanden.');
+}
+
 // Blatt „Pfand“ (neu) und „Einstellungen“ (alt) setzen beide den Pfand je Standort.
 {
   const H=['Produktname App','VK 2026','Warengruppe','Preis durch Mitarbeiter oder fix','Steuer DE in %','Steuer AT in %'];

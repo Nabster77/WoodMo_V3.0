@@ -7,7 +7,7 @@
  */
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2.57.4';
 import { verifyExistingStaffPassword } from './passwordProof.ts';
-import { buildSaleTransactions, resolveLines, shotPriceForLocation, type CatalogProduct, type Loc, type SaleLine, type ShotOpt } from './checkout.ts';
+import { buildSaleTransactions, resolveLines, soldAtLocation, shotPriceForLocation, type CatalogProduct, type Loc, type SaleLine, type ShotOpt } from './checkout.ts';
 
 const HEADERS = {
   'Access-Control-Allow-Origin': '*',
@@ -312,7 +312,7 @@ Deno.serve(async request => {
     if (!LOCATIONS.includes(location) || location !== session.location) return reply(409, { error: 'Standort passt nicht.' });
     let catalog;
     try { catalog = await loadCatalog(db); } catch (cause) { return reply(503, { error: cause instanceof Error ? cause.message : 'Katalog nicht lesbar.' }); }
-    const products = [...catalog.products.values()].filter(p => p.available && typeof p.prices?.[location] === 'number')
+    const products = [...catalog.products.values()].filter(p => p.available && soldAtLocation(p, location) && typeof p.prices?.[location] === 'number')
       .sort((a, b) => Number(a.sortOrder) - Number(b.sortOrder))
       .map(p => ({ id: p.id, name: p.name, categoryId: p.categoryId, hasShot: !!p.hasShot, free: !!p.hasIndividualPrice, price: p.prices[location], pfand: Number(p.pfand?.[location] ?? 0), spirit: p.spiritType ?? null }));
     const shots = catalog.shots.map(s => ({ id: s.id, name: s.name, price: shotPriceForLocation(s, location) }));
