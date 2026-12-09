@@ -684,9 +684,6 @@ function ProductManager({ categories, products, onAddProduct, onUpdateProduct, o
     <div>
       <div className="mb-3 flex items-center justify-between gap-2">
         <h3 className="text-lg font-bold text-gray-900 dark:text-gray-100">Artikel verwalten</h3>
-        <button onClick={() => setCreating(true)} className="flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white shadow-md transition hover:bg-blue-700 active:scale-95">
-          <Plus className="h-4 w-4" /> Neuer Artikel
-        </button>
       </div>
 
       {/* Global pfand settings */}
@@ -757,6 +754,10 @@ function ProductManager({ categories, products, onAddProduct, onUpdateProduct, o
           className={`rounded-lg px-3 py-2 text-sm font-semibold ${dragEnabled ? 'bg-blue-600 text-white' : 'bg-gray-200 text-gray-700 dark:bg-gray-800 dark:text-gray-200'}`}>
           {dragEnabled ? '✓ Verschieben aktiv' : 'Kacheln verschieben'}
         </button>
+        {/* 3.47.9: „Neuer Artikel“ direkt neben „Kacheln verschieben“; übernimmt die gewählte Warengruppe. */}
+        <button type="button" onClick={() => setCreating(true)} className="flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-2 text-sm font-semibold text-white shadow-md transition hover:bg-blue-700 active:scale-95">
+          <Plus className="h-4 w-4" /> Neuer Artikel
+        </button>
       </div>
       <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
         {filtered.map((product) => {
@@ -800,6 +801,7 @@ function ProductManager({ categories, products, onAddProduct, onUpdateProduct, o
       {(creating || editing) && (
         <ProductModal
           product={editing}
+          defaultCategoryId={filterCat || undefined}
           categories={categories}
           pfandSettings={pfandSettings}
           onSave={(data) => {
@@ -823,15 +825,17 @@ function ProductManager({ categories, products, onAddProduct, onUpdateProduct, o
   );
 }
 
-function ProductModal({ product, categories, pfandSettings, onSave, onClose }: {
+function ProductModal({ product, defaultCategoryId, categories, pfandSettings, onSave, onClose }: {
   product: Product | null;
+  /** 3.47.9: Bei „Neuer Artikel“ die in der Liste gewählte Warengruppe vorbelegen. */
+  defaultCategoryId?: string;
   categories: Category[];
   pfandSettings: PfandSettings;
   onSave: (data: Omit<Product, 'id'>) => void;
   onClose: () => void;
 }) {
   const [name, setName] = useState(product?.name ?? '');
-  const [categoryId, setCategoryId] = useState(product?.categoryId ?? categories[0]?.id ?? '');
+  const [categoryId, setCategoryId] = useState(product?.categoryId ?? (defaultCategoryId && categories.some((c) => c.id === defaultCategoryId) ? defaultCategoryId : undefined) ?? categories[0]?.id ?? '');
   const [imageUrl, setImageUrl] = useState(product?.imageUrl ?? '');
   const [taxClass, setTaxClass] = useState<TaxClass>(product?.taxClass ?? 'standard');
   const [available, setAvailable] = useState(product?.available ?? true);
