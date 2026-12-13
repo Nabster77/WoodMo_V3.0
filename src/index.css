@@ -262,3 +262,19 @@ button:not(:disabled):not(.woodmo-flat):not(.woodmo-tile-3d):is([class^="bg-"], 
 .gx-dialog.gx-dialog [class*="bg-slate-50"], .gx-dialog.gx-dialog [class*="bg-gray-50"] { background: transparent; border-color: var(--gx-line); }
 /* Tastatur: Dialog bleibt erreichbar, Felder werden nicht verdeckt. */
 .gx-dialog { scroll-padding-block: 6rem; }
+
+/* Start screen decoration: Santa sleigh (see SantaSleigh.tsx) */
+.woodmo-santa { will-change: transform; animation-timing-function: linear; animation-fill-mode: both; }
+.woodmo-santa-r { animation-name: woodmo-santa-pass-r; }
+.woodmo-santa-l { animation-name: woodmo-santa-pass-l; }
+.woodmo-santa-bob { animation: woodmo-santa-bob 2.4s ease-in-out infinite; }
+.woodmo-santa-bubble { opacity: 0; animation-name: woodmo-santa-bubble; animation-timing-function: ease-in-out; animation-fill-mode: both; }
+.woodmo-santa-leap { transform-box: fill-box; transform-origin: 50% 60%; animation: woodmo-santa-leap 1.3s ease-in-out infinite; }
+.woodmo-santa-star { transform-box: fill-box; transform-origin: center; opacity: 0; animation: woodmo-santa-star 2.1s ease-out infinite; }
+@keyframes woodmo-santa-pass-r { from { transform: translate3d(-520px, 0, 0); } to { transform: translate3d(calc(100vw + 40px), 0, 0); } }
+@keyframes woodmo-santa-pass-l { from { transform: translate3d(calc(100vw + 40px), 0, 0); } to { transform: translate3d(-520px, 0, 0); } }
+@keyframes woodmo-santa-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(10px); } }
+@keyframes woodmo-santa-bubble { 0%, 25% { opacity: 0; } 35%, 65% { opacity: 1; } 75%, 100% { opacity: 0; } }
+@keyframes woodmo-santa-leap { 0%, 100% { transform: translateY(0) rotate(-4deg); } 50% { transform: translateY(-3px) rotate(3deg); } }
+@keyframes woodmo-santa-star { 0% { opacity: 0; transform: translate(0, 0) scale(0.4); } 12% { opacity: 1; transform: translate(-6px, 0) scale(1); } 100% { opacity: 0; transform: translate(-70px, 6px) scale(0.25); } }
+@media (prefers-reduced-motion: reduce) { .woodmo-santa { display: none; } }
