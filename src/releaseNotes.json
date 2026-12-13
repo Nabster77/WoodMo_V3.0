@@ -1,10 +1,12 @@
 {
-  "version": "3.47.9",
-  "title": "WOODMO Update 3.47.9: Storno für Administratoren ohne Passwort, Tagesabschluss anderer Geräte, Artikel nur an einem Standort",
+  "version": "3.47.10",
+  "title": "WOODMO Update 3.47.10: Journal mit klarem Zeitraum und Rechnung, neue Tages-/Wochen-/Monats-/Jahresanalyse, Wetter in der Analyse, Nikolaus-Schlitten",
   "notes": [
-    "Ist ein Administrator angemeldet, genügt für ein Storno die Begründung. Normale Mitarbeiter geben weiterhin ihr Passwort ein.",
-    "Schließt ein anderes Gerät eine Kasse ab, übernimmt dieses Gerät den Abschluss jetzt auch dann, wenn hier zwischendurch jemand angemeldet war. Die Tagesinfo zählt die Buchungen des Vortags dann nicht mehr mit.",
-    "Neu beim Artikel: „Verkauf an“ beiden Standorten, nur Friedrichshafen oder nur Bregenz. Ein solcher Artikel erscheint nur am gewählten Standort (Tablet, PC und Handykasse); der Preis des anderen Standorts muss nicht ausgefüllt werden.",
-    "Buchungen, Kassenbestände und Tagesabschlüsse bleiben unverändert."
+    "Journal: Überschrift zeigt Zeitraum und Standort. Neue Zeile „Rechnung: Verkäufe − Stornos = Umsatz“; Stornos zählen am Stornotag und zeigen den Originalbon.",
+    "Journal: bei „Alle Standorte“ Aufteilung auf Bregenz (blau) und Friedrichshafen (grün). Hinweise zu reinen Pfand-Bons und zu Kassen über Mitternacht.",
+    "Neu: Tages-, Wochen-, Monats- und Jahresanalyse (nur Auswertung) mit Standortwahl, Balken-, Linien- oder Kreisdiagramm und aufklappbaren Bereichen.",
+    "Die Analyse zeigt das Wetter: am Tag je Standort mit Verlauf (Vormittag, Nachmittag, Abend); für Woche, Monat und Jahr als Zeitraum-Zusammenfassung (Ø Temperatur, Sonne, Niederschlag, Regen-/Schnee-/Sonnentage). Quelle DWD bzw. Open-Meteo. Ohne Internet: kein Wetter, die Analyse läuft normal.",
+    "Neu: animierter Nikolaus-Schlitten auf dem Startbildschirm.",
+    "Buchungen, Kassenbestände, Tagesabschlüsse, Export, Import und Zurücksetzen bleiben unverändert."
   ]
 }
