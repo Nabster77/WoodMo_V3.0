@@ -225,6 +225,16 @@ export function JournalScreen({ transactions: storedTransactions, stornos, categ
   }, [financialTx, journalSearch, categories]);
 
   const stats = useMemo(() => computeJournalStats(financialTx), [financialTx]);
+  // Aufschlüsselung: Verkäufe, Stornos (Gegenbuchung am Stornotag) und davon Bons aus früheren Zeiträumen.
+  const breakdown = useMemo(() => {
+    let sales = 0, stornoSum = 0, salesCount = 0;
+    for (const t of financialTx) {
+      if ((t as { isStornoProjection?: boolean }).isStornoProjection) stornoSum += t.subtotal; else { sales += t.subtotal; salesCount++; }
+    }
+    const earlier = filteredStornos.filter((r) => r.originalSnapshot.timestamp < start);
+    const earlierSum = earlier.reduce((sum, r) => sum + r.originalSnapshot.subtotal, 0);
+    return { sales, stornoSum, salesCount, stornoCount: filteredStornos.length, earlierCount: earlier.length, earlierSum };
+  }, [financialTx, filteredStornos, start]);
 
   const relevantSessions = useMemo(
     () => cashSessions.filter((s) => {
@@ -238,9 +248,17 @@ export function JournalScreen({ transactions: storedTransactions, stornos, categ
   // Je Standort und Tag nur der Morgenbestand der ersten Kasse (keine Doppelzählung).
   const totalOpeningBalance = openingBalanceOfDays(relevantSessions);
   const sessionLocationLabel = locationFilter === 'all' ? 'Alle Standorte' : locationFilter;
+  // Immer sichtbar, welcher Zeitraum angezeigt wird (z. B. „Dieses Jahr · 01.01.2026 – 13.12.2026“).
+  const periodNames: Record<string, string> = {
+    daily: 'Heute', day: 'Tag', weekly: 'Diese Woche', lastweek: 'Letzte Woche',
+    monthly: 'Dieser Monat', yearly: 'Dieses Jahr', custom: 'Individueller Zeitraum',
+  };
+  const rangeLabel = formatDate(start) === formatDate(end) ? formatDate(start) : `${formatDate(start)} – ${formatDate(end)}`;
+  const periodHeading = `${periodNames[period] ?? ''} · ${rangeLabel}`;
   // 24.11.: kompakte Überschrift statt „Umsatz im Zeitraum“, folgt sofort den Filtern.
   const summaryTitle = [
-    headerLabel.replace('journal - ', 'übersicht ').replace('Zeitraum: ', 'Übersicht '),
+    headerLabel.replace('journal - ', 'übersicht ').replace('Zeitraum: ', 'Übersicht ').split(' (')[0],
+    period === 'daily' || period === 'day' ? null : rangeLabel,
     sessionLocationLabel,
     groupModes.find(option => option.mode === groupMode)?.label,
   ].filter(Boolean).join(' · ');
@@ -327,7 +345,8 @@ export function JournalScreen({ transactions: storedTransactions, stornos, categ
     <div {...swipe} className="h-full overflow-y-auto overscroll-contain pb-4">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         {groupMode === 'dailyClose' && archiveError && <p role="alert" className="text-sm text-amber-500">{archiveError}</p>}
-        <h2 className="text-xl font-bold text-gray-900 dark:text-gray-100">{groupMode === 'dailyClose' ? 'Tagesabschlüsse' : headerLabel} · {sessionLocationLabel}</h2>
+        <h2 className="text-xl font-bold text-gray-900 dark:text-gray-100">{groupMode === 'dailyClose' ? 'Tagesabschlüsse' : headerLabel.split(' (')[0]} · {sessionLocationLabel}
+          <span className="block text-xs font-semibold text-gray-500 dark:text-gray-400 sm:inline sm:pl-2 sm:text-sm">{periodHeading}</span></h2>
         <div className="flex gap-2">
           <button
             onClick={groupMode === 'dailyClose' ? exportSelectedCloses : exportReport}
@@ -455,6 +474,13 @@ export function JournalScreen({ transactions: storedTransactions, stornos, categ
         </div>
       </div>
 
+      {breakdown.stornoCount > 0 && (
+        <p className="mb-3 rounded-xl border border-gray-200 bg-white/60 px-3 py-2 text-xs text-gray-600 dark:border-gray-700 dark:bg-gray-800/60 dark:text-gray-300">
+          Rechnung: Verkäufe {formatCurrency(breakdown.sales)} ({breakdown.salesCount} Bons) {formatCurrency(breakdown.stornoSum) !== formatCurrency(0) ? '−' : '+'} Stornos {formatCurrency(Math.abs(breakdown.stornoSum))} ({breakdown.stornoCount}) = Umsatz {formatCurrency(stats.total)} (ohne Pfand).
+          {breakdown.earlierCount > 0 && ` Davon betreffen ${breakdown.earlierCount} Stornos Bons aus der Zeit vor diesem Zeitraum (${formatCurrency(breakdown.earlierSum)}): Storno zählt am Stornotag, daher kann der Umsatz auch negativ werden.`}
+        </p>
+      )}
+
       <div className="mb-3 grid grid-cols-2 gap-2.5 lg:grid-cols-6">
         <StatCard label="Umsatz (ohne Pfand)" value={formatCurrency(stats.total)} icon={<TrendingUp className="h-4 w-4" />} color="text-blue-600 dark:text-blue-400" />
         <StatCard label="Netto (inkl. Pfand)" value={formatCurrency(stats.totalNet)} icon={<Euro className="h-4 w-4" />} color="text-gray-600 dark:text-gray-400" />
@@ -509,7 +535,7 @@ export function JournalScreen({ transactions: storedTransactions, stornos, categ
               <div key={record.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-red-200 p-3 text-xs dark:border-red-950/80">
                 <div className="min-w-0 flex-1">
                   <strong>{formatDate(record.timestamp)} {formatTime(record.timestamp)} · {record.paymentMethod === 'cash' ? 'Bar' : 'Karte'} · {formatCurrency(-record.grossAmount)}</strong>
-                  <p className="mt-1 break-words text-slate-600 dark:text-slate-300">Originalbon {record.originalTransactionId} · {record.employeeName} · {record.reason}</p>
+                  <p className="mt-1 break-words text-slate-600 dark:text-slate-300">Originalbon vom {formatDate(record.originalSnapshot.timestamp)} {formatTime(record.originalSnapshot.timestamp)} ({record.originalTransactionId}) · {record.employeeName} · {record.reason}</p>
                 </div>
                 <button type="button" onClick={() => { void exportStornoDocument(record); }}
                   className="flex min-h-10 items-center gap-1 rounded-lg border border-red-400 px-3 py-2 font-semibold text-red-700 dark:text-red-300">
