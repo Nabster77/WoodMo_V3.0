@@ -1,10 +1,11 @@
-export type JournalSort = 'newest' | 'oldest' | 'nameAsc' | 'nameDesc' | 'amountHigh' | 'amountLow' | 'quantityHigh' | 'quantityLow' | 'receiptAsc' | 'receiptDesc';
+export type JournalSort = 'none' | 'newest' | 'oldest' | 'nameAsc' | 'nameDesc' | 'amountHigh' | 'amountLow' | 'quantityHigh' | 'quantityLow' | 'receiptAsc' | 'receiptDesc';
 
 export function compareJournalTransactions(
   a: { timestamp: number; total: number },
   b: { timestamp: number; total: number },
   sort: JournalSort,
 ): number {
+  if (sort === 'none') return 0;
   if (sort === 'oldest') return a.timestamp - b.timestamp;
   if (sort === 'amountHigh') return b.total - a.total;
   if (sort === 'amountLow') return a.total - b.total;
@@ -16,6 +17,7 @@ export function compareJournalRows(
   b: { name?: string; label?: string; total: number; count: number },
   sort: JournalSort,
 ) {
+  if (sort === 'none') return 0;
   const nameA = a.name ?? a.label ?? '';
   const nameB = b.name ?? b.label ?? '';
   if (sort === 'nameAsc') return nameA.localeCompare(nameB, 'de-DE');

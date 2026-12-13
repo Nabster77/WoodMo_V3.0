@@ -4,6 +4,7 @@ import { SpiritBadge } from '@/components/POS/ProductTile';
 import { locationStyle } from '@/lib/locationColors';
 import { exportJournalExcel } from '@/lib/journalExcel';
 import { compareJournalRows, compareJournalTransactions, type JournalSort } from '@/lib/journalOrdering';
+import { filterItemsForSearch, itemSearchText, normalizeSearch, paymentSearchText, txLevelSearchText } from '@/lib/journalSearch';
 import { openingBalanceOfDays } from '@/lib/dayOverview';
 import { loadDailyCloseArchive, sessionCloseArchiveKey } from '@/lib/dailyCloseArchive';
 import type { Category, CashSession, Product, StaffUser, Transaction } from '@/types';
@@ -27,7 +28,7 @@ import { calculatePfandOverview, computeJournalStats, type JournalReportData } f
 import { mergeTaxByRate, getTaxByRate, isTaxFreeItem, isReducedRate, sortedRateKeys, transactionNet, transactionTax, transactionPfandTax } from '@/lib/tax';
 import {
   TrendingUp, Clock, Receipt, ChevronDown, ChevronUp,
-  Filter, Package, Euro, Trophy, MapPin, CalendarDays, Keyboard,
+  Filter, Package, Euro, Trophy, MapPin, CalendarDays, RotateCcw,
   Recycle, Banknote, CreditCard, Printer, FileDown, ClipboardCheck, CheckSquare, Square, Eye,
 } from 'lucide-react';
 
@@ -42,22 +43,23 @@ type JournalSelection = {
   dailyCloseStatus: DailyCloseStatus; journalSort: JournalSort;
 };
 
+// 13.12.: Standard ist die Kassenübersicht (Summen plus Warengruppen). MwSt-Klassen werden
+// immer in den Summen mit ausgewiesen und sind deshalb keine eigene Auswahl mehr.
 const groupModes = [
-  { mode: 'category', label: 'Warengruppen' },
-  { mode: 'article', label: 'Einzelartikel' },
-  { mode: 'tax', label: 'MwSt-Klassen' },
-  { mode: 'bestseller', label: 'Bestseller' },
-  { mode: 'transaction', label: 'Einzel-Bons' },
+  { mode: 'category', label: 'Kassenübersicht' },
   { mode: 'dailyClose', label: 'Tagesabschlüsse' },
+  { mode: 'transaction', label: 'Einzel-Bons' },
+  { mode: 'bestseller', label: 'Bestseller' },
+  { mode: 'article', label: 'Einzelartikel' },
 ] as const;
 
 const NO_PRODUCTS: Product[] = [];
 
 function defaultSelection(): JournalSelection {
   const today = formatDateISO(Date.now());
-  // Standard (24.11.): alle Standorte zusammen, Zeitraum heute.
+  // Standard (13.12.): alle Standorte, heute, Kassenübersicht, keine Sortierung.
   return { period: 'daily', groupMode: 'category', locationFilter: 'all',
-    customFrom: today, customTo: today, journalSearch: '', dailyCloseStatus: 'all', journalSort: 'amountHigh' };
+    customFrom: today, customTo: today, journalSearch: '', dailyCloseStatus: 'all', journalSort: 'none' };
 }
 let sessionSelection: JournalSelection | null = null;
 /** Beim Abmelden des Admins aufrufen: nächster Journal-Aufruf startet mit der Standardansicht. */
@@ -101,10 +103,15 @@ export function JournalScreen({ transactions: storedTransactions, stornos, categ
     });
   };
 
-  function closeFilter(event: React.FormEvent) {
-    event.preventDefault();
-    setDraft(null);
+  // Änderungen wirken sofort; Enter im Suchfeld schickt kein Formular ab.
+  function closeFilter(event: React.FormEvent) { event.preventDefault(); }
+
+  function resetFilter() {
+    const standard = defaultSelection();
     setDateError('');
+    setSelection(standard);
+    setSelectedCloseIds(null);
+    setDraft({ ...standard, customFrom: formatDateGermanFromISO(standard.customFrom), customTo: formatDateGermanFromISO(standard.customTo) });
   }
 
   const [archive, setArchive] = useState<CashSession[]>([]);
@@ -183,27 +190,24 @@ export function JournalScreen({ transactions: storedTransactions, stornos, categ
   }, [period, customFrom, customTo, today]);
 
   const filteredTx = useMemo(() => {
-    const search = journalSearch.trim().toLocaleLowerCase('de-DE');
+    const search = normalizeSearch(journalSearch);
     const categoryNames = new Map(categories.map((category) => [category.id, category.name]));
     return transactions.filter((t) => {
       if (t.timestamp < start || t.timestamp > end || (locationFilter !== 'all' && t.location !== locationFilter)) return false;
       if (!search) return true;
-      const text = [
-        formatDate(t.timestamp), formatDateISO(t.timestamp), t.employeeName, t.paymentMethod,
-        ...t.items.flatMap((item) => [item.name, categoryNames.get(item.categoryId), `${item.taxRate}%`]),
-      ].filter(Boolean).join(' ').toLocaleLowerCase('de-DE');
-      return text.includes(search);
+      return txLevelSearchText(t, [formatDate(t.timestamp), formatDateISO(t.timestamp)]).includes(search)
+        || t.items.some((item) => itemSearchText(item, categoryNames).includes(search));
     });
   }, [transactions, start, end, locationFilter, journalSearch, categories]);
 
   const filteredStornos = useMemo(() => {
-    const search = journalSearch.trim().toLocaleLowerCase('de-DE');
+    const search = normalizeSearch(journalSearch);
     return stornos.filter((record) => {
       if (record.timestamp < start || record.timestamp > end ||
           (locationFilter !== 'all' && record.location !== locationFilter)) return false;
       if (!search) return true;
       return [record.id, record.originalTransactionId, record.reason, record.employeeName,
-        record.paymentMethod, record.location, ...record.originalSnapshot.items.map((item) => item.name)]
+        paymentSearchText(record.paymentMethod), record.location, ...record.originalSnapshot.items.map((item) => item.name)]
         .join(' ').toLocaleLowerCase('de-DE').includes(search);
     });
   }, [stornos, start, end, locationFilter, journalSearch]);
@@ -214,13 +218,10 @@ export function JournalScreen({ transactions: storedTransactions, stornos, categ
   const taxByRateMap = useMemo(() => mergeTaxByRate(financialTx), [financialTx]);
   // Suche schränkt die Artikel-/Warengruppen-/MwSt-/Bestseller-Liste auf passende Positionen ein.
   const viewTx = useMemo(() => {
-    const search = journalSearch.trim().toLocaleLowerCase('de-DE');
+    const search = normalizeSearch(journalSearch);
     if (!search) return financialTx;
     const categoryNames = new Map(categories.map((category) => [category.id, category.name]));
-    const matches = (item: (typeof financialTx)[number]['items'][number]) =>
-      [item.name, categoryNames.get(item.categoryId), `${item.taxRate}%`].filter(Boolean).join(' ').toLocaleLowerCase('de-DE').includes(search);
-    const any = financialTx.some((tx) => tx.items.some(matches));
-    return any ? financialTx.map((tx) => ({ ...tx, items: tx.items.filter(matches) })).filter((tx) => tx.items.length > 0) : financialTx;
+    return filterItemsForSearch(financialTx, search, categoryNames, (tx) => [formatDate(tx.timestamp), formatDateISO(tx.timestamp)]);
   }, [financialTx, journalSearch, categories]);
 
   const stats = useMemo(() => computeJournalStats(financialTx), [financialTx]);
@@ -301,6 +302,7 @@ export function JournalScreen({ transactions: storedTransactions, stornos, categ
       if (journalSort === 'oldest') return aAt - bAt;
       if (journalSort === 'receiptAsc') return (receiptNumber(a) ?? Number.MAX_SAFE_INTEGER) - (receiptNumber(b) ?? Number.MAX_SAFE_INTEGER) || bAt - aAt;
       if (journalSort === 'receiptDesc') return (receiptNumber(b) ?? -1) - (receiptNumber(a) ?? -1) || bAt - aAt;
+      if (journalSort === 'none') return 0;
       return bAt - aAt;
     });
   }, [archive, cashSessions, start, end, locationFilter, journalSearch, dailyCloseStatus, journalSort]);
@@ -359,6 +361,16 @@ export function JournalScreen({ transactions: storedTransactions, stornos, categ
       </div>
 
       {draft && <form onSubmit={closeFilter} aria-label="Filter" className="mb-4 space-y-4 rounded-2xl border border-slate-300 bg-white p-4 dark:border-slate-700 dark:bg-slate-800">
+        <div className="flex flex-wrap items-end gap-3">
+          <label className="min-w-[14rem] flex-1">Suchen
+            <input value={draft.journalSearch} onChange={event => edit({ journalSearch: event.target.value })}
+              placeholder={draft.groupMode === 'dailyClose' ? 'Belegnummer, Mitarbeiter …' : 'Artikel, Warengruppe, Mitarbeiter, Bar, Karte …'} className={journalInput} />
+          </label>
+          <button type="button" onClick={resetFilter}
+            className="flex min-h-11 items-center gap-2 rounded-xl border border-slate-400 bg-slate-100 px-4 text-sm font-semibold dark:border-slate-600 dark:bg-slate-800">
+            <RotateCcw className="h-4 w-4" /> Reset
+          </button>
+        </div>
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
           <label>Standort
             <select aria-label="Standort" value={draft.locationFilter} onChange={event => edit({ locationFilter: event.target.value as LocationFilter })} className={journalInput}>
@@ -367,9 +379,11 @@ export function JournalScreen({ transactions: storedTransactions, stornos, categ
           </label>
           <label>Zeitraum
             <select aria-label="Zeitraum" value={draft.period} onChange={event => edit({ period: event.target.value as Period })} className={journalInput}>
-              <option value="daily">Heute</option><option value="weekly">Diese Woche</option><option value="lastweek">Letzte Woche</option>
+              <option value="daily">Heute</option>
+              {draft.period === 'day' && <option value="day">Tag: {draft.customFrom}</option>}
+              <option value="weekly">Diese Woche</option><option value="lastweek">Letzte Woche</option>
               <option value="monthly">Dieser Monat</option><option value="yearly">Dieses Jahr</option>
-              <option value="day">Einzelner Tag</option><option value="custom">Individueller Zeitraum</option>
+              <option value="custom">Individueller Zeitraum</option>
             </select>
           </label>
           <label>Auswertung
@@ -386,23 +400,17 @@ export function JournalScreen({ transactions: storedTransactions, stornos, categ
               {journalSortOptions(draft.groupMode).map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
             </select>
           </label>
-          <label>Suchen
-            <input value={draft.journalSearch} onChange={event => edit({ journalSearch: event.target.value })}
-              placeholder={draft.groupMode === 'dailyClose' ? 'Belegnummer, Mitarbeiter …' : draft.groupMode === 'tax' ? 'Steuersatz suchen …' : 'Artikel, Warengruppe, Mitarbeiter …'} className={journalInput} />
-          </label>
           {draft.groupMode === 'dailyClose' && <label>Status
             <select aria-label="Status" value={draft.dailyCloseStatus} onChange={event => edit({ dailyCloseStatus: event.target.value as DailyCloseStatus })} className={journalInput}>
               <option value="all">Alle Belege</option><option value="numbered">Belegnummer vergeben</option><option value="pending">Belegnummer ausstehend</option>
             </select>
           </label>}
-          {(draft.period === 'day' || draft.period === 'custom') &&
-            <GermanDateField label={draft.period === 'day' ? 'Datum' : 'Von'} value={draft.customFrom} onChange={customFrom => edit({ customFrom })} />}
-          {draft.period === 'custom' && <GermanDateField label="Bis" value={draft.customTo} onChange={customTo => edit({ customTo })} />}
+          {draft.period === 'custom' && <>
+            <GermanDateField label="Von" value={draft.customFrom} onChange={customFrom => edit({ customFrom })} />
+            <GermanDateField label="Bis" value={draft.customTo} onChange={customTo => edit({ customTo })} />
+          </>}
         </div>
         {dateError && <p role="alert" className="text-sm font-semibold text-red-700 dark:text-red-300">{dateError}</p>}
-        <div className="flex flex-wrap justify-end gap-2">
-          <button type="submit" className="min-h-11 rounded-xl bg-blue-600 px-6 text-sm font-semibold text-white hover:bg-blue-700">OK</button>
-        </div>
       </form>}
 
       {groupMode === 'dailyClose' ? (
@@ -522,8 +530,6 @@ const journalInput = 'mt-1 block min-h-11 w-full rounded-lg border border-slate-
 
 function GermanDateField({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
   const picker = useRef<HTMLInputElement>(null);
-  const textField = useRef<HTMLInputElement>(null);
-  const manualEntry = useRef(false);
   const parsed = parseGermanDate(value);
   function openPicker() {
     if (!picker.current) return;
@@ -531,24 +537,18 @@ function GermanDateField({ label, value, onChange }: { label: string; value: str
     catch { picker.current.focus(); }
   }
 
+  // Ein Feld, ein Kalender-Button: Datum tippen (TT.MM.JJJJ) oder über den Kalender wählen.
   return <div className="relative">
     <label className="block">
       {label}
-      <input ref={textField} type="text" inputMode="decimal" placeholder="TT.MM.JJJJ" value={value}
-        onPointerDown={event => { if (event.pointerType === 'touch' && !manualEntry.current && picker.current?.showPicker) event.preventDefault(); }}
-        onClick={() => { if (!manualEntry.current) openPicker(); }}
+      <input type="text" inputMode="decimal" placeholder="TT.MM.JJJJ" value={value}
         onChange={event => onChange(event.target.value)}
-        onBlur={() => { manualEntry.current = false; if (parsed) onChange(formatDateGermanFromISO(parsed)); }}
-        className={journalInput + ' pr-24'} />
+        onBlur={() => { if (parsed) onChange(formatDateGermanFromISO(parsed)); }}
+        className={journalInput + ' pr-12'} />
     </label>
     <input ref={picker} type="date" aria-label={label + ' im Kalender'} tabIndex={-1} value={parsed ?? ''}
       onChange={event => { if (event.target.value) onChange(formatDateGermanFromISO(event.target.value)); }}
       className="pointer-events-none absolute bottom-0 right-0 h-11 w-11 opacity-0" />
-    <button type="button" onClick={() => { manualEntry.current = true; textField.current?.focus(); }}
-      aria-label={'Datum eingeben: ' + label}
-      className="absolute bottom-0 right-11 flex h-11 w-11 items-center justify-center text-blue-700 dark:text-blue-300">
-      <Keyboard className="h-5 w-5" />
-    </button>
     <button type="button" onClick={openPicker} aria-label={'Kalender öffnen: ' + label}
       className="absolute bottom-0 right-0 flex h-11 w-11 items-center justify-center rounded-r-lg text-blue-700 dark:text-blue-300">
       <CalendarDays className="h-5 w-5" />
@@ -583,7 +583,11 @@ function DailyCloseListView({ sessions, selectedIds, onToggle, onToggleAll, onOp
     </section> : null)}</div>;
 }
 
+const NO_SORT = { value: 'none' as JournalSort, label: 'Keine Sortierung' };
 function journalSortOptions(mode: GroupMode): { value: JournalSort; label: string }[] {
+  return [NO_SORT, ...journalSortChoices(mode)];
+}
+function journalSortChoices(mode: GroupMode): { value: JournalSort; label: string }[] {
   if (mode === 'dailyClose') return [
     { value: 'newest', label: 'Neueste zuerst' }, { value: 'oldest', label: 'Älteste zuerst' },
     { value: 'receiptAsc', label: 'Belegnummer aufsteigend' }, { value: 'receiptDesc', label: 'Belegnummer absteigend' },
@@ -880,10 +884,10 @@ function BestsellerView({ transactions, categories, sort }: { transactions: Tran
         g.total += item.price * item.quantity;
       }
     }
-    return [...map.values()].sort((a, b) => compareJournalRows(a, b, sort));
+    return [...map.values()].sort((a, b) => compareJournalRows(a, b, sort === 'none' ? 'quantityHigh' : sort));
   }, [transactions, sort]);
 
-  const maxCount = groups.length > 0 ? groups[0].count : 1;
+  const maxCount = groups.length > 0 ? Math.max(...groups.map((g) => g.count)) : 1;
 
   return (
     <div className="space-y-2">
