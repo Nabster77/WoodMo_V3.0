@@ -63,6 +63,7 @@ import { RestoreProgressOverlay } from '@/components/RestoreProgressOverlay';
 import { runResetSafetyChecks, type ResetSafetyResult } from '@/lib/resetSafetyChecklist';
 import { installKeyboardOnTap } from '@/lib/keyboardOnTap';
 import { installStyledAlert } from '@/lib/styledAlert';
+import { isTestServerOrigin } from '@/lib/testServerOnly';
 import { MIDNIGHT_PENDING_KEY, UPDATE_QUIET_MS, idleReached, idleThresholdMs, isTestBuild, lastActivityAt, markActivity, noteActivityAt } from '@/lib/idleGuard';
 import { withUpdateTimeout, autoUpdateAllowed, laterBlocksAutoInstall, dayChanged, DAY_KEY, MIDNIGHT_KEY, midnightActive } from '@/lib/updateGate';
 import { PhonePairDialog } from '@/components/POS/PhonePairDialog';
@@ -1082,6 +1083,8 @@ export default function App({ adminStartup = false }: { adminStartup?: boolean }
         id: 'closed', label: 'Alle Kassen endgültig abgeschlossen',
         run: async () => {
           if (!cloud) throw new Error('Cloud-Journal nicht verfügbar; Abschluss nicht prüfbar.');
+          // Testserver: offene Kassen blockieren den Reset nicht; sie bleiben im Backup offen und kommen beim Import zurück.
+          if (isTestServerOrigin()) return 'Testserver: offene Kassen erlaubt (bleiben im Backup offen)';
           const unfinished = cloud.cashSessions.filter(session =>
             !session.discarded && !(session.closed &&
               session.dailyCloseFinalizedAt && session.dailyCloseSnapshot));
@@ -1119,7 +1122,7 @@ export default function App({ adminStartup = false }: { adminStartup?: boolean }
       const snapshot = await fetchCloudData(null, beforeReset?.generation ?? 0);
       const unfinished = snapshot.cashSessions.filter(session =>
         !session.discarded && !(session.closed && session.dailyCloseFinalizedAt && session.dailyCloseSnapshot));
-      if (unfinished.length) throw new Error(
+      if (unfinished.length && !isTestServerOrigin()) throw new Error(
         'Reset gesperrt: ' + unfinished.length +
         ' Kasse(n) noch offen oder Tagesabschluss nicht endgültig. Bitte zuerst alle Kassen endgültig abschließen.'
       );

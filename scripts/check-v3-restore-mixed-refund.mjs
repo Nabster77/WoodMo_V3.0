@@ -72,4 +72,4 @@ assert.match(appSrc, /1\. Zuerst das aktuelle Backup sichern \(Backup exportiere
 assert.doesNotMatch(readFileSync(new URL('../src/lib/restoreToCleanGeneration.ts', import.meta.url), 'utf8'), /\\\\n/);
 // Backup im Reset-Dialog auch bei offener Kasse: Hinweis statt Fehler, Reset bleibt gesperrt.
 const adminSrc = readFileSync(new URL('../src/components/Admin/AdminScreen.tsx', import.meta.url), 'utf8');
-assert.match(adminSrc, /if \(!testMode && report && !report\.resetAllowed\) \{[\s\S]*?setNotice\('Backup gespeichert\. Zurücksetzen ist erst möglich, wenn alle Kassen abgeschlossen sind/);
+assert.match(adminSrc, /if \(!testMode && report && !report\.resetAllowed && !isTestServerOrigin\(\)\) \{[\s\S]*?setNotice\('Backup gespeichert\. Zurücksetzen ist erst möglich, wenn alle Kassen abgeschlossen sind/);

@@ -32,6 +32,7 @@ import { ShotManager } from '@/components/Admin/ShotManager';
 import { StaffManager } from '@/components/Admin/StaffManager';
 import { ReleaseSummary } from '@/components/ReleaseSummary';
 import { APP_RELEASE_NOTES, APP_VERSION } from '@/lib/appVersion';
+import { isTestServerOrigin } from '@/lib/testServerOnly';
 import { loadJSON, saveJSON } from '@/lib/storage';
 
 interface Props {
@@ -1903,7 +1904,7 @@ function ResetConfirmDialog({ onExport, onCheck, onCancel, onConfirm, transactio
       // An open cash register does not block the backup itself (22.11.2026):
       // the file is complete. Only the reset needs every register closed, so
       // there is no reset proof for this backup.
-      if (!testMode && report && !report.resetAllowed) {
+      if (!testMode && report && !report.resetAllowed && !isTestServerOrigin()) {
         setBackupRequested(false);
         setSavedBackup(false);
         setExportedSignature(null);
