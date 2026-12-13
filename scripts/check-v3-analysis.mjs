@@ -48,4 +48,17 @@ const fake = async (url) => String(url).includes('brightsky') ? { ok: false } : 
 assert.equal((await wx.fetchDayWeather('Bregenz', '2026-12-12', fake)).source, 'Open-Meteo');
 assert.equal(await wx.fetchDayWeather('Bregenz', '2026-12-12', async () => { throw new Error('offline'); }), null);
 assert.match(dlg, /Wetter nicht verfügbar/);
+assert.match(wx.summarizeBrightSky('2026-12-12', hrs((h) => h > 10 && h < 14 ? 'snow' : 'dry', 0, 0.2, -2)).verlauf, /Vormittag .* Nachmittag .* Abend/);
+assert.deepEqual(wx.weatherRangeRequests('2026-12-07', '2026-12-13', '2026-12-13'), [{ kind: 'recent', start: '2026-12-07', end: '2026-12-13' }]);
+const rq = wx.weatherRangeRequests('2026-01-01', '2026-12-31', '2026-12-13');
+assert.equal(rq.length, 2); assert.equal(rq[0].end, '2026-12-05'); assert.equal(rq[1].start, '2026-12-06'); assert.equal(rq[1].end, '2026-12-13');
+assert.deepEqual(wx.weatherRangeRequests('2027-01-01', '2027-01-31', '2026-12-13'), []);
+const mkw = (d, o) => ({ date: d, summary: 'x', tMin: 0, tMax: 4, precipMm: 0, snowCm: 0, sunshineH: 1, daylightH: 8, source: 't', ...o });
+const rw = wx.summarizeRange([mkw('2026-12-07', { snowCm: 2, summary: 'Schneefall', precipMm: 3 }), mkw('2026-12-08', { precipMm: 5, summary: 'Regen' }), mkw('2026-12-09', { sunshineH: 6 }), mkw('2026-12-10', { tMin: 2, tMax: 6 })], 7);
+assert.equal(rw.days, 4); assert.equal(rw.snow, 1); assert.equal(rw.rain, 1); assert.equal(rw.dry, 2); assert.equal(rw.sunny, 1);
+assert.equal(rw.precipSum, 8); assert.equal(rw.snowSum, 2); assert.equal(rw.tMinAvg, 0.5); assert.equal(rw.tMaxAvg, 4.5);
+assert.match(wx.rangeWeatherText(rw), /1 Schneetage/);
+const fakeRange = async (url) => { const u = new URL(url); const s = new Date(u.searchParams.get('start_date') + 'T12:00:00'), e = new Date(u.searchParams.get('end_date') + 'T12:00:00'); const time = []; for (const d = new Date(s); d <= e; d.setDate(d.getDate() + 1)) time.push(d.toISOString().slice(0, 10)); const f = (v) => time.map(() => v); return { ok: true, json: async () => ({ daily: { time, weather_code: f(3), temperature_2m_max: f(5), temperature_2m_min: f(0), precipitation_sum: f(0), snowfall_sum: f(0), sunshine_duration: f(7200), daylight_duration: f(28800) } }) }; };
+const rr = await wx.fetchRangeWeather('Friedrichshafen', '2026-12-07', '2026-12-13', fakeRange);
+assert.equal(rr.length, 7); assert.equal(new Set(rr.map((d) => d.date)).size, 7);
 console.log('analysis ok');

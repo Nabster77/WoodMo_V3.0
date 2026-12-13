@@ -6,7 +6,7 @@ import type { StornoRecord } from '@/lib/stornoRules';
 import { computeAnalysis, shiftAnchor, type AnalysisKind, type AnalysisLocation } from '@/lib/journalAnalysis';
 import { formatCurrency } from '@/lib/format';
 import { LOCATION_COLORS } from '@/lib/locationColors';
-import { fetchDayWeather, weatherDetails, type DayWeather, type WeatherLocation } from '@/lib/weather';
+import { fetchDayWeather, fetchRangeWeather, weatherDetails, summarizeRange, rangeWeatherText, weatherIso, type DayWeather, type WeatherLocation } from '@/lib/weather';
 
 type ChartType = 'bar' | 'line' | 'pie';
 const CHART_TYPES: { type: ChartType; label: string }[] = [{ type: 'bar', label: 'Balken' }, { type: 'line', label: 'Linie' }, { type: 'pie', label: 'Kreis' }];
@@ -46,17 +46,21 @@ export function AnalysisDialog({ transactions, stornos, categories, initialLocat
   const split = useMemo(() => location !== 'all' ? null : (['Bregenz', 'Friedrichshafen'] as const).map((l) => ({ l, a: computeAnalysis(transactions, stornos, categories, kind, anchor, l) })), [transactions, stornos, categories, kind, anchor, location]);
   const nextBlocked = shiftAnchor(kind, anchor, 1) > Date.now() && a.end >= Date.now();
   const maxRev = Math.max(0.01, ...a.buckets.map((b) => Math.abs(b.revenue)));
-  const dayISO = useMemo(() => { const d = new Date(a.start); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }, [a.start]);
+  const startISO = useMemo(() => weatherIso(new Date(a.start)), [a.start]);
+  const endISO = useMemo(() => weatherIso(new Date(a.end)), [a.end]);
   const weatherLocations: WeatherLocation[] = location === 'all' ? ['Bregenz', 'Friedrichshafen'] : [location];
-  const weatherKey = kind === 'day' ? `${dayISO}|${weatherLocations.join(',')}` : '';
-  const [weather, setWeather] = useState<{ key: string; rows: { l: WeatherLocation; w: DayWeather | null }[] } | null>(null);
+  const weatherKey = `${kind}|${startISO}|${endISO}|${weatherLocations.join(',')}`;
+  const [weather, setWeather] = useState<{ key: string; rows: { l: WeatherLocation; day: DayWeather | null; range: DayWeather[] | null }[] } | null>(null);
   useEffect(() => {
-    if (!weatherKey) return;
     let live = true;
-    void Promise.all(weatherLocations.map(async (l) => ({ l, w: await fetchDayWeather(l, dayISO) }))).then((rows) => { if (live) setWeather({ key: weatherKey, rows }); });
+    void Promise.all(weatherLocations.map(async (l) => kind === 'day'
+      ? { l, day: await fetchDayWeather(l, startISO), range: null }
+      : { l, day: null, range: await fetchRangeWeather(l, startISO, endISO) })).then((rows) => { if (live) setWeather({ key: weatherKey, rows }); });
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [weatherKey]);
+  const todayIso = weatherIso(new Date());
+  const periodDays = Math.max(0, Math.round((new Date((endISO < todayIso ? endISO : todayIso) + 'T12:00:00').getTime() - new Date(startISO + 'T12:00:00').getTime()) / 86400_000) + 1);
   const locColor = location === 'all' ? '#64748b' : LOCATION_COLORS[location].strong;
   const maxQty = Math.max(1, ...a.articles.map((x) => Math.abs(x.revenue)));
 
@@ -101,18 +105,20 @@ export function AnalysisDialog({ transactions, stornos, categories, initialLocat
           <Card label="Umsatz Karte (ohne Pfand)" value={formatCurrency(a.payment.card)} />
         </div>
         {split && <p className="mb-2 text-xs text-gray-600 dark:text-gray-300">Davon: {split.map(({ l, a: x }, i) => <span key={l}>{i ? ' · ' : ''}<span style={{ color: LOCATION_COLORS[l].strong }} className="font-semibold">{l}</span> <strong>{formatCurrency(x.revenue)}</strong> ({x.bons} Bons)</span>)}</p>}
-        {kind === 'day' && (
-          <div className="mb-3 rounded-xl border border-gray-200 px-3 py-2 text-xs dark:border-gray-700" data-testid="weather">
-            <p className="mb-1 font-bold">Wetter am {a.rangeLabel.split(' · ')[0]}</p>
-            {weather?.key !== weatherKey ? <p className="text-gray-500">Wetter wird geladen …</p> : weather.rows.map(({ l, w }) => (
-              <p key={l} className="py-0.5">
-                <span className="font-semibold" style={{ color: LOCATION_COLORS[l].strong }}>{l}</span>{': '}
-                {w ? <><strong>{w.summary}</strong>{weatherDetails(w) ? ` · ${weatherDetails(w)}` : ''}</> : <span className="text-gray-500">Wetter nicht verfügbar (kein Internet?). Die Analyse ist davon nicht betroffen.</span>}
-              </p>
-            ))}
-            <p className="mt-1 text-[10px] text-gray-500">Tageswerte für den Ort, nur zur Einordnung. Quelle: {weather?.rows.find((r) => r.w)?.w?.source ?? 'Deutscher Wetterdienst (Bright Sky), Ersatz: Open-Meteo'}.</p>
-          </div>
-        )}
+        <div className="mb-3 rounded-xl border border-gray-200 px-3 py-2 text-xs dark:border-gray-700" data-testid="weather">
+          <p className="mb-1 font-bold">{kind === 'day' ? `Wetter am ${a.rangeLabel.split(' · ')[0]}` : `Wetter im Zeitraum (${a.rangeLabel.split(' · ').pop()})`}</p>
+          {weather?.key !== weatherKey ? <p className="text-gray-500">Wetter wird geladen …</p> : weather.rows.map(({ l, day, range }) => (
+            <div key={l} className="py-0.5">
+              <span className="font-semibold" style={{ color: LOCATION_COLORS[l].strong }}>{l}</span>{': '}
+              {kind === 'day' ? (day ? <><strong>{day.summary}</strong>{weatherDetails(day) ? ` · ${weatherDetails(day)}` : ''}{day.verlauf ? <span className="block text-gray-500">Verlauf: {day.verlauf}</span> : null}</>
+                : <span className="text-gray-500">Wetter nicht verfügbar (kein Internet?). Die Analyse ist davon nicht betroffen.</span>)
+                : range ? <>{rangeWeatherText(summarizeRange(range, periodDays))}<span className="block text-gray-500">{range.length} von {periodDays} Tagen mit Wetterdaten (Zeitraum bis heute).</span>
+                  {kind === 'week' && <span className="mt-1 flex flex-wrap gap-1">{range.map((d) => <span key={d.date} className="rounded-lg border border-gray-200 px-1.5 py-0.5 dark:border-gray-700">{d.date.slice(8, 10)}.{d.date.slice(5, 7)}.: {d.summary}{d.tMax !== null ? `, ${d.tMax.toLocaleString('de-DE')} °C` : ''}</span>)}</span>}</>
+                  : <span className="text-gray-500">Wetter nicht verfügbar (kein Internet?). Die Analyse ist davon nicht betroffen.</span>}
+            </div>
+          ))}
+          <p className="mt-1 text-[10px] text-gray-500">Werte für den Ort, nur zur Einordnung. Quelle: {kind === 'day' ? (weather?.rows.find((r) => r.day)?.day?.source ?? 'Deutscher Wetterdienst (Bright Sky), Ersatz: Open-Meteo') : 'Open-Meteo (Tageswerte)'}.</p>
+        </div>
         <p className="mb-3 text-xs text-gray-600 dark:text-gray-300">
           Rechnung: Verkäufe {formatCurrency(a.salesRevenue)} {a.stornoRevenue < 0 ? '−' : '+'} Stornos {formatCurrency(Math.abs(a.stornoRevenue))} = {formatCurrency(a.revenue)}.
           Stornos zählen am Stornotag. Abstand: aufeinanderfolgende Bons je Standort und Tag, Pausen über 30 Minuten zählen nicht. Eine Suche im Journal wird in der Analyse nicht berücksichtigt.
