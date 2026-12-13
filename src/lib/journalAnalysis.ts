@@ -119,14 +119,18 @@ export function computeAnalysis(
     buckets = MONTH_NAMES.map((m) => ({ label: m.slice(0, 3), revenue: 0, bons: 0 }));
     indexOf = (ts) => new Date(ts).getMonth();
   }
+  let outOfRange = 0;
   for (const t of fin) {
-    const i = Math.min(buckets.length - 1, Math.max(0, indexOf(t.timestamp)));
+    const raw = indexOf(t.timestamp);
+    if (raw < 0 || raw >= buckets.length) outOfRange++;
+    const i = Math.min(buckets.length - 1, Math.max(0, raw));
     buckets[i].revenue += t.subtotal;
     if (!isReversal(t)) buckets[i].bons += 1;
   }
 
   // Ø Abstand zwischen Bons: aufeinanderfolgende Bons je Standort und Tag, Pausen über 30 Minuten zählen nicht.
-  const sales = fin.filter((t) => !isReversal(t)).sort((a, b) => a.timestamp - b.timestamp);
+  // Bar-Pfandauszahlung eines Kartenkaufs ist kein eigener Kundenbon (zählt nicht für Ø Bon/Abstand).
+  const sales = fin.filter((t) => !isReversal(t) && t.paymentSplitRole !== 'cash-pfand-payout').sort((a, b) => a.timestamp - b.timestamp);
   const lastByKey = new Map<string, number>();
   let gapSum = 0, gapN = 0;
   for (const t of sales) {
@@ -144,14 +148,14 @@ export function computeAnalysis(
   return {
     kind, start, end, title, rangeLabel,
     revenue, salesRevenue: round2(salesRevenue), stornoRevenue: round2(stornoRevenue),
-    bons, stornos: stornoCount, avgBon: bons ? round2(salesRevenue / bons) : 0,
+    bons, stornos: stornoCount, avgBon: sales.length ? round2(salesRevenue / sales.length) : 0,
     avgGapSeconds: gapN ? Math.round(gapSum / gapN / 1000) : null,
     pfandSaldo: round2(pfandCollected - pfandReturned),
     buckets: buckets.map((b) => ({ ...b, revenue: round2(b.revenue) })), bucketTitle,
     articles: [...articles.values()].map((a) => ({ ...a, revenue: round2(a.revenue) })).sort(byRevenue),
     groups: [...groups.values()].map((g) => ({ ...g, revenue: round2(g.revenue) })).sort(byRevenue),
     payment: { cash: round2(payment.cash), card: round2(payment.card) },
-    bucketsMatchTotal: Math.abs(bucketSum - revenue) < 0.005,
+    bucketsMatchTotal: outOfRange === 0 && Math.abs(bucketSum - revenue) < 0.005,
     bucketCount: buckets.length,
   };
 }

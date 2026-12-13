@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { X, ChevronLeft, ChevronRight } from 'lucide-react';
 import type { Category, Transaction } from '@/types';
 import type { StornoRecord } from '@/lib/stornoRules';
@@ -26,6 +26,11 @@ export function AnalysisDialog({ transactions, stornos, categories, initialLocat
   const [anchor, setAnchor] = useState(initialAnchor);
   const [location, setLocation] = useState<AnalysisLocation>(initialLocation);
   const locationLabel = location === 'all' ? 'Alle Standorte' : location;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
   const a = useMemo(() => computeAnalysis(transactions, stornos, categories, kind, anchor, location), [transactions, stornos, categories, kind, anchor, location]);
   const nextBlocked = shiftAnchor(kind, anchor, 1) > Date.now() && a.end >= Date.now();
   const maxRev = Math.max(0.01, ...a.buckets.map((b) => Math.abs(b.revenue)));
@@ -65,12 +70,12 @@ export function AnalysisDialog({ transactions, stornos, categories, initialLocat
           <Card label="Ø Abstand zwischen Bons" value={duration(a.avgGapSeconds)} />
           <Card label="Stornos" value={`${a.stornos} (${formatCurrency(a.stornoRevenue)})`} />
           <Card label="Pfand-Saldo" value={formatCurrency(a.pfandSaldo)} />
-          <Card label="Bar" value={formatCurrency(a.payment.cash)} />
-          <Card label="Karte" value={formatCurrency(a.payment.card)} />
+          <Card label="Umsatz Bar (ohne Pfand)" value={formatCurrency(a.payment.cash)} />
+          <Card label="Umsatz Karte (ohne Pfand)" value={formatCurrency(a.payment.card)} />
         </div>
         <p className="mb-3 text-xs text-gray-600 dark:text-gray-300">
           Rechnung: Verkäufe {formatCurrency(a.salesRevenue)} {a.stornoRevenue < 0 ? '−' : '+'} Stornos {formatCurrency(Math.abs(a.stornoRevenue))} = {formatCurrency(a.revenue)}.
-          Stornos zählen am Stornotag. Abstand: aufeinanderfolgende Bons je Standort und Tag, Pausen über 30 Minuten zählen nicht.
+          Stornos zählen am Stornotag. Abstand: aufeinanderfolgende Bons je Standort und Tag, Pausen über 30 Minuten zählen nicht. Eine Suche im Journal wird in der Analyse nicht berücksichtigt.
         </p>
 
         <section className="mb-3 rounded-xl border border-gray-200 p-3 dark:border-gray-700">

@@ -56,6 +56,8 @@ const groupModes = [
 ] as const;
 
 const NO_PRODUCTS: Product[] = [];
+// Datum für die Suche ohne Wochentag (sonst trifft „Mo“ jeden Montag).
+const plainDate = (ts: number) => formatDateISO(ts).split('-').reverse().join('.');
 
 function defaultSelection(): JournalSelection {
   const today = formatDateISO(Date.now());
@@ -197,7 +199,7 @@ export function JournalScreen({ transactions: storedTransactions, stornos, categ
     return transactions.filter((t) => {
       if (t.timestamp < start || t.timestamp > end || (locationFilter !== 'all' && t.location !== locationFilter)) return false;
       if (!search) return true;
-      return txLevelSearchText(t, [formatDate(t.timestamp), formatDateISO(t.timestamp)]).includes(search)
+      return txLevelSearchText(t, [plainDate(t.timestamp), formatDateISO(t.timestamp)]).includes(search)
         || t.items.some((item) => itemSearchText(item, categoryNames).includes(search));
     });
   }, [transactions, start, end, locationFilter, journalSearch, categories]);
@@ -208,11 +210,15 @@ export function JournalScreen({ transactions: storedTransactions, stornos, categ
       if (record.timestamp < start || record.timestamp > end ||
           (locationFilter !== 'all' && record.location !== locationFilter)) return false;
       if (!search) return true;
-      return [record.id, record.originalTransactionId, record.reason, record.employeeName,
-        paymentSearchText(record.paymentMethod), record.location, ...record.originalSnapshot.items.map((item) => item.name)]
+      // Gleiche Suchregeln wie bei Verkäufen (Datum, Mitarbeiter, Zahlart, Artikel, Warengruppe, MwSt).
+      const categoryNames = new Map(categories.map((category) => [category.id, category.name]));
+      return [record.id, record.originalTransactionId, record.reason, record.location,
+        txLevelSearchText({ ...record.originalSnapshot, employeeName: record.employeeName, paymentMethod: record.paymentMethod },
+          [plainDate(record.timestamp), formatDateISO(record.timestamp)]),
+        ...record.originalSnapshot.items.map((item) => itemSearchText(item, categoryNames))]
         .join(' ').toLocaleLowerCase('de-DE').includes(search);
     });
-  }, [stornos, start, end, locationFilter, journalSearch]);
+  }, [stornos, start, end, locationFilter, journalSearch, categories]);
   const financialTx = useMemo(
     () => projectFinancialTransactions(filteredTx, filteredStornos, start, end + 1),
     [filteredTx, filteredStornos, start, end],
@@ -223,7 +229,7 @@ export function JournalScreen({ transactions: storedTransactions, stornos, categ
     const search = normalizeSearch(journalSearch);
     if (!search) return financialTx;
     const categoryNames = new Map(categories.map((category) => [category.id, category.name]));
-    return filterItemsForSearch(financialTx, search, categoryNames, (tx) => [formatDate(tx.timestamp), formatDateISO(tx.timestamp)]);
+    return filterItemsForSearch(financialTx, search, categoryNames, (tx) => [plainDate(tx.timestamp), formatDateISO(tx.timestamp)]);
   }, [financialTx, journalSearch, categories]);
 
   const stats = useMemo(() => computeJournalStats(financialTx), [financialTx]);
@@ -491,7 +497,7 @@ export function JournalScreen({ transactions: storedTransactions, stornos, categ
 
       {breakdown.stornoCount > 0 && (
         <p className="mb-3 rounded-xl border border-gray-200 bg-white/60 px-3 py-2 text-xs text-gray-600 dark:border-gray-700 dark:bg-gray-800/60 dark:text-gray-300">
-          Rechnung: Verkäufe {formatCurrency(breakdown.sales)} ({breakdown.salesCount} Bons) {formatCurrency(breakdown.stornoSum) !== formatCurrency(0) ? '−' : '+'} Stornos {formatCurrency(Math.abs(breakdown.stornoSum))} ({breakdown.stornoCount}) = Umsatz {formatCurrency(stats.total)} (ohne Pfand).
+          Rechnung: Verkäufe {formatCurrency(breakdown.sales)} ({breakdown.salesCount} Bons) {breakdown.stornoSum < 0 ? '−' : '+'} Stornos {formatCurrency(Math.abs(breakdown.stornoSum))} ({breakdown.stornoCount}) = Umsatz {formatCurrency(stats.total)} (ohne Pfand).
           {breakdown.earlierCount > 0 && ` Davon betreffen ${breakdown.earlierCount} Stornos Bons aus der Zeit vor diesem Zeitraum (${formatCurrency(breakdown.earlierSum)}): Storno zählt am Stornotag, daher kann der Umsatz auch negativ werden.`}
         </p>
       )}
