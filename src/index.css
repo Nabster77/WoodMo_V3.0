@@ -262,3 +262,24 @@ button:not(:disabled):not(.woodmo-flat):not(.woodmo-tile-3d):is([class^="bg-"], 
 .gx-dialog.gx-dialog [class*="bg-slate-50"], .gx-dialog.gx-dialog [class*="bg-gray-50"] { background: transparent; border-color: var(--gx-line); }
 /* Tastatur: Dialog bleibt erreichbar, Felder werden nicht verdeckt. */
 .gx-dialog { scroll-padding-block: 6rem; }
+
+/* Start screen decoration: Santa sleigh (see SantaSleigh.tsx) */
+.woodmo-santa { animation: woodmo-santa-fly 44s linear infinite; will-change: transform; }
+.woodmo-santa-bob { animation: woodmo-santa-bob 3.2s ease-in-out infinite; }
+.woodmo-santa-bubble { opacity: 0; animation: woodmo-santa-bubble 44s ease-in-out infinite; }
+.woodmo-santa-deer { transform-box: fill-box; transform-origin: center; animation: woodmo-santa-gallop 0.7s ease-in-out infinite; }
+.woodmo-santa-deer-1 { animation-delay: -0.2s; }
+.woodmo-santa-deer-2 { animation-delay: -0.4s; }
+@keyframes woodmo-santa-fly {
+  0% { transform: translate3d(-300px, 0, 0); }
+  26% { transform: translate3d(calc(100vw + 40px), 0, 0); }
+  100% { transform: translate3d(calc(100vw + 40px), 0, 0); }
+}
+@keyframes woodmo-santa-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(14px); } }
+@keyframes woodmo-santa-bubble {
+  0%, 7% { opacity: 0; }
+  10%, 17% { opacity: 1; }
+  20%, 100% { opacity: 0; }
+}
+@keyframes woodmo-santa-gallop { 0%, 100% { transform: rotate(-2deg); } 50% { transform: rotate(3deg); } }
+@media (prefers-reduced-motion: reduce) { .woodmo-santa { display: none; } }

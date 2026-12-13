@@ -1,6 +1,7 @@
 import { Cloud, LockKeyhole, Settings2, WifiOff } from 'lucide-react';
 import { APP_VERSION } from '@/lib/appVersion';
 import type { Location } from '@/types';
+import { SantaSleigh } from '@/components/SantaSleigh';
 
 interface Props {
   onCash: () => void;
@@ -21,6 +22,7 @@ export function WoodmoHome({ onCash, onAdmin, sessionOpen, location, status, tes
   const watermark = 'pointer-events-none absolute grayscale dark:brightness-150 -right-5 top-1/2 h-40 w-40 -translate-y-1/2 rotate-[-12deg] opacity-[0.085] sm:-right-8 sm:h-52 sm:w-52';
   return (
     <section className="flex h-full min-h-0 items-center justify-center overflow-y-auto rounded-2xl gx-bg px-3 py-5 sm:px-6">
+      <SantaSleigh />
       <div className="my-auto flex w-full max-w-4xl flex-col items-center gap-6 py-3 sm:gap-8">
         <div className="text-center">
           <h1 className={`woodmo-title-3d text-4xl font-black tracking-wide sm:text-5xl ${status === 'ok' ? 'woodmo-title-ok' : status === 'error' ? 'woodmo-title-error' : ''}`}>WOODMO</h1>

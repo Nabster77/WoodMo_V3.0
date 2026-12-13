@@ -1,0 +1,13 @@
+import { readFileSync } from 'node:fs';
+const home = readFileSync('src/components/WoodmoHome.tsx', 'utf8');
+const santa = readFileSync('src/components/SantaSleigh.tsx', 'utf8');
+const css = readFileSync('src/index.css', 'utf8');
+const ok = (c, m) => { if (!c) { console.error('FAIL: ' + m); process.exit(1); } };
+ok(home.includes('<SantaSleigh />'), 'start screen shows the Santa decoration');
+ok(santa.includes('pointer-events-none'), 'Santa never takes clicks');
+ok(santa.includes('aria-hidden="true"'), 'Santa is hidden from screen readers');
+ok(santa.includes("SANTA_OFF_KEY = 'woodmo_santa_off'") && santa.includes('aria-pressed'), 'Santa can be switched off');
+ok(santa.includes('Merry Christmas'), 'Santa calls Merry Christmas');
+ok(css.includes('prefers-reduced-motion') && css.includes('woodmo-santa-fly'), 'Santa animation respects reduced motion');
+ok(!/fetch|supabase|STORAGE_KEYS/.test(santa), 'Santa touches no data');
+console.log('santa ok');
