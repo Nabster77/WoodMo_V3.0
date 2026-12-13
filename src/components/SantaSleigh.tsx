@@ -11,38 +11,41 @@ interface Flight { id: number; top: number; dir: 'r' | 'l'; scale: number; secon
 
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
 
-function Reindeer({ x, lead }: { x: number; lead?: boolean }) {
+function Reindeer({ x, y, lead, delay }: { x: number; y: number; lead?: boolean; delay: number }) {
   return (
-    <g transform={`translate(${x} 22)`}>
-      {/* far legs */}
-      <g className="woodmo-santa-leg woodmo-santa-leg-b" fill="#6e4725">
-        <path d="M34 26 L38 40 L36 40 L31 27Z" /><rect x="34.8" y="39.5" width="4.6" height="3.2" rx="1" fill="#2b1a0c" />
-        <path d="M9 26 L6 40 L8.5 40 L13 27Z" /><rect x="4.8" y="39.5" width="4.6" height="3.2" rx="1" fill="#2b1a0c" />
+    <g transform={`translate(${x} ${y})`}>
+      <g className="woodmo-santa-leap" style={{ animationDelay: `${delay}s` }}>
+        {/* far legs */}
+        <g stroke="#6e4725" strokeWidth="3.6" strokeLinecap="round" strokeLinejoin="round" fill="none">
+          <path d="M10 24 L0 30 L-6 26" /><path d="M30 24 L39 29 L46 24" />
+        </g>
+        <path d="M2 17 C-3 13 -5 19 1 21Z" fill="#f3e6d0" />
+        <ellipse cx="20" cy="19" rx="17" ry="9" fill="url(#wmDeer)" />
+        <ellipse cx="21" cy="24" rx="11" ry="3.6" fill="#e8c9a0" opacity="0.85" />
+        {/* near legs */}
+        <g stroke="#8a5a33" strokeWidth="3.8" strokeLinecap="round" strokeLinejoin="round" fill="none">
+          <path d="M14 25 L6 34 L-1 31" /><path d="M27 25 L34 33 L42 30" />
+        </g>
+        <g fill="#2b1a0c"><ellipse cx="-2" cy="31.5" rx="2.6" ry="1.8" /><ellipse cx="43" cy="30.4" rx="2.6" ry="1.8" /></g>
+        {/* neck, chest, head */}
+        <path d="M30 15 C34 11 37 7 39 2" stroke="#8a5a33" strokeWidth="8.5" strokeLinecap="round" fill="none" />
+        <path d="M33 16 C37 13 39 9 40.5 5" stroke="#f3d9b5" strokeWidth="3.6" strokeLinecap="round" fill="none" />
+        <ellipse cx="44" cy="0" rx="7" ry="4.8" fill="#9a6a3d" transform="rotate(10 44 0)" />
+        <ellipse cx="49.5" cy="2.4" rx="4" ry="3" fill="#c79a66" />
+        <circle cx="52.4" cy="1.9" r="1.9" fill={lead ? '#e5252a' : '#2b1a0c'} />
+        {lead && <circle cx="52.4" cy="1.9" r="3.8" fill="#ff5a5a" opacity="0.28" />}
+        <circle cx="46" cy="-1.6" r="1.1" fill="#111" /><circle cx="46.3" cy="-1.9" r="0.35" fill="#fff" />
+        <ellipse cx="40" cy="-4.5" rx="3" ry="1.5" fill="#e8b78a" transform="rotate(-38 40 -4.5)" />
+        {/* antlers */}
+        <g stroke="#dba66a" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" fill="none">
+          <path d="M43 -4 L39 -14 M39 -14 L33 -18 M40.5 -9 L35 -9 M39 -14 L40 -21 M41 -8 L46 -13" />
+          <path d="M46 -4 L46.5 -12 M46.5 -12 L51 -16 M46.3 -9 L50 -8" opacity="0.8" />
+        </g>
+        {/* harness */}
+        <path d="M28 12 C32 16 33 21 31 27" stroke="#e8453a" strokeWidth="2.8" fill="none" strokeLinecap="round" />
+        <circle cx="30.4" cy="14" r="1.1" fill="#ffd75e" /><circle cx="31.8" cy="19" r="1.1" fill="#ffd75e" /><circle cx="31" cy="25" r="1.1" fill="#ffd75e" />
+        <circle cx="31" cy="28.5" r="2.2" fill="#e5b93c" />
       </g>
-      <path d="M3 14 C-2 12 -3 18 2 19" fill="#f3e6d0" />
-      <ellipse cx="20" cy="19" rx="17" ry="9.5" fill="url(#wmDeer)" />
-      <ellipse cx="22" cy="24" rx="11" ry="4" fill="#e3c398" opacity="0.8" />
-      {/* near legs */}
-      <g className="woodmo-santa-leg woodmo-santa-leg-a" fill="#8a5a33">
-        <path d="M29 25 L33 40 L31 40 L26 26Z" /><rect x="29.5" y="39.5" width="4.6" height="3.2" rx="1" fill="#2b1a0c" />
-        <path d="M13 25 L10 40 L12.5 40 L17 26Z" /><rect x="8.8" y="39.5" width="4.6" height="3.2" rx="1" fill="#2b1a0c" />
-      </g>
-      {/* neck + head */}
-      <path d="M31 15 C35 12 38 8 40 4" stroke="#8a5a33" strokeWidth="8" strokeLinecap="round" fill="none" />
-      <ellipse cx="44.5" cy="4" rx="6.8" ry="4.8" fill="#9a6a3d" transform="rotate(14 44.5 4)" />
-      <ellipse cx="50" cy="6.3" rx="3.8" ry="3" fill="#c79a66" />
-      <circle cx="52.6" cy="5.8" r="1.8" fill={lead ? '#e5252a' : '#2b1a0c'} />
-      {lead && <circle cx="52.6" cy="5.8" r="3.2" fill="#ff5a5a" opacity="0.25" />}
-      <circle cx="46" cy="2.6" r="1.1" fill="#111" /><circle cx="46.3" cy="2.3" r="0.35" fill="#fff" />
-      <ellipse cx="40.5" cy="-0.5" rx="2.6" ry="1.2" fill="#7a4f2a" transform="rotate(-35 40.5 -0.5)" />
-      {/* antlers */}
-      <g stroke="#e8d9b8" strokeWidth="1.7" strokeLinecap="round" fill="none">
-        <path d="M43 -0.5 L40 -9 M40 -9 L36 -12 M41 -5 L45 -9 M40 -9 L40.5 -14" />
-        <path d="M46 -0.5 L46 -8 M46 -8 L49.5 -11 M46 -5 L43 -8" opacity="0.75" />
-      </g>
-      {/* harness + bell */}
-      <path d="M29 12 C32 17 33 21 31.5 27" stroke="#b3202a" strokeWidth="2.2" fill="none" />
-      <circle cx="31.4" cy="27.5" r="2.2" fill="#e5b93c" /><path d="M30.2 27.4 h2.4" stroke="#8a6a12" strokeWidth="0.6" />
     </g>
   );
 }
@@ -50,30 +53,53 @@ function Reindeer({ x, lead }: { x: number; lead?: boolean }) {
 function Sleigh() {
   return (
     <g>
-      {/* runner */}
-      <path d="M6 74 C32 86 82 86 100 66 C106 59 101 54 96 58" stroke="#e5b93c" strokeWidth="3.4" fill="none" strokeLinecap="round" />
-      <path d="M30 70 V77 M70 70 V78" stroke="#e5b93c" strokeWidth="2.4" />
+      {/* runners with scrolls */}
+      <path d="M12 80 C40 92 88 90 106 70 C112 62 106 56 100 60 C97 63 100 66 103 65" stroke="#f0b92c" strokeWidth="3.6" fill="none" strokeLinecap="round" />
+      <path d="M18 78 C8 80 4 74 9 70 C13 68 16 71 14 73" stroke="#f0b92c" strokeWidth="3.2" fill="none" strokeLinecap="round" />
+      <path d="M34 78 V86 M76 77 V87" stroke="#c98d1b" strokeWidth="2.6" strokeLinecap="round" />
       {/* body */}
-      <path d="M12 46 C14 64 26 70 44 70 L84 70 C92 64 97 56 99 44 C78 54 38 54 12 46Z" fill="url(#wmSleigh)" />
-      <path d="M14 50 C40 58 80 58 97 48" stroke="#e5b93c" strokeWidth="2" fill="none" />
-      <path d="M12 46 C3 44 3 34 12 33" stroke="#e5b93c" strokeWidth="3" fill="none" strokeLinecap="round" />
-      {/* gift sack + presents */}
-      <path d="M14 46 C8 30 20 22 30 28 C38 32 38 42 34 48Z" fill="#8a6a3c" />
-      <path d="M17 28 C20 22 27 22 30 27" stroke="#6b4f27" strokeWidth="2" fill="none" />
-      <rect x="22" y="33" width="9" height="9" rx="1" fill="#2f7d4f" /><path d="M26.5 33 V42 M22 37.5 H31" stroke="#f4d24a" strokeWidth="1.3" />
-      <rect x="34" y="40" width="10" height="9" rx="1" fill="#3a6ea5" /><path d="M39 40 V49 M34 44.5 H44" stroke="#fff" strokeWidth="1.3" />
+      <path d="M12 50 C16 68 30 76 50 76 L82 76 C95 70 102 58 103 44 C100 40 96 40 92 44 C70 58 36 58 12 50Z" fill="url(#wmSleigh)" />
+      <path d="M12 50 C36 60 70 60 92 44" stroke="#f0b92c" strokeWidth="3.2" fill="none" strokeLinecap="round" />
+      <path d="M16 60 C40 68 74 68 96 52" stroke="#f08a3a" strokeWidth="1.2" fill="none" />
+      {/* front scroll + back curl */}
+      <path d="M92 44 C100 34 112 38 108 46 C106 50 100 48 102 44" stroke="#f0b92c" strokeWidth="3.4" fill="none" strokeLinecap="round" />
+      <path d="M12 50 C2 48 2 36 12 36 C18 36 18 42 14 42" stroke="#f0b92c" strokeWidth="3.2" fill="none" strokeLinecap="round" />
+      {/* gifts */}
+      <rect x="18" y="36" width="11" height="11" rx="1.4" fill="#2f7d4f" /><path d="M23.5 36 V47 M18 41.5 H29" stroke="#ffd75e" strokeWidth="1.4" />
+      <rect x="30" y="40" width="10" height="10" rx="1.4" fill="#3a6ea5" /><path d="M35 40 V50 M30 45 H40" stroke="#fff" strokeWidth="1.3" />
       {/* santa */}
-      <ellipse cx="68" cy="38" rx="13" ry="12" fill="#c8242f" />
-      <path d="M56 42 H80" stroke="#241a14" strokeWidth="3.2" /><rect x="65.5" y="40" width="5" height="4.2" fill="#e5b93c" />
-      <path d="M57 30 C54 36 55 42 60 46" stroke="#fff" strokeWidth="3.5" fill="none" strokeLinecap="round" />
-      <circle cx="73" cy="20" r="8" fill="#f2cfa6" />
-      <circle cx="75.6" cy="18.5" r="1" fill="#222" /><circle cx="77.8" cy="22" r="1.7" fill="#e58f86" />
-      <path d="M65 22 C64 33 78 36 82 24 C79 28 74 28 70 25 C68 27 66 26 65 22Z" fill="#fff" />
-      <path d="M64 18 C62 6 76 3 82 17Z" fill="#c8242f" /><path d="M63 18 C70 21 80 21 83 17" stroke="#fff" strokeWidth="3.2" fill="none" strokeLinecap="round" />
-      <circle cx="82" cy="6" r="3.3" fill="#fff" /><path d="M78 6 C79 9 82 10 84 8" stroke="#c8242f" strokeWidth="0" fill="none" />
-      <path d="M78 34 C86 38 90 42 94 42" stroke="#c8242f" strokeWidth="4.5" fill="none" strokeLinecap="round" /><circle cx="95" cy="42.5" r="2.8" fill="#fff" />
+      <path d="M52 54 C48 42 58 32 70 34 C80 36 84 46 80 56Z" fill="#d9302a" />
+      <path d="M52 54 C58 58 74 58 80 56 L80 50 C72 53 60 53 52 50Z" fill="#fff" opacity="0.95" />
+      <path d="M54 47 H80" stroke="#2a1a12" strokeWidth="3.4" /><rect x="64" y="44.8" width="6" height="4.8" rx="0.8" fill="#f0b92c" />
+      <path d="M72 38 C80 38 88 36 94 34" stroke="#d9302a" strokeWidth="6" strokeLinecap="round" fill="none" />
+      <circle cx="96" cy="33.5" r="3.6" fill="#f6efe2" />
+      <circle cx="69" cy="22" r="9.5" fill="#f4c9a4" />
+      <circle cx="75" cy="25" r="2.3" fill="#ee8c82" /><circle cx="75.5" cy="19.5" r="1.1" fill="#2a1a12" /><ellipse cx="78" cy="26" rx="1.6" ry="1.3" fill="#b3202a" />
+      <path d="M59 24 C56 38 72 44 80 30 C84 24 80 26 77 28 C74 32 66 31 63 26Z" fill="#fff" />
+      <path d="M59 17 C58 5 74 2 80 14 L90 4 C92 14 84 24 78 20Z" fill="#e0352a" />
+      <path d="M58 18 C66 22 76 22 80 17" stroke="#fff" strokeWidth="4" fill="none" strokeLinecap="round" />
+      <circle cx="91" cy="4" r="3.6" fill="#fff" />
       {/* reins */}
-      <path d="M95 42 C115 40 125 42 138 44 M138 44 C160 40 170 42 192 44 M192 44 C212 40 224 42 246 44" stroke="#7a5a2e" strokeWidth="1.2" fill="none" />
+      <path d="M99 34 C118 32 126 36 138 40 M170 38 C190 33 200 34 214 38 M228 38 C250 33 262 34 276 38" stroke="#f0b92c" strokeWidth="1.3" fill="none" />
+    </g>
+  );
+}
+
+const TRAIL: Array<[number, number, number]> = [
+  [4, 76, 3.6], [-2, 70, 2.4], [2, 82, 3], [-6, 74, 4], [0, 66, 2.2], [-4, 80, 2.8], [3, 72, 3.4], [-8, 68, 2.6],
+  [-1, 78, 4.2], [2, 64, 2], [-5, 84, 2.6], [1, 74, 3], [-3, 70, 3.8], [4, 80, 2.2],
+];
+
+function Trail() {
+  return (
+    <g>
+      {TRAIL.map(([x, y, r], i) => (
+        <g key={i} className="woodmo-santa-star" style={{ animationDelay: `${-(i * 2.1) / TRAIL.length}s` }}>
+          {i % 3 === 1
+            ? <circle cx={x} cy={y} r={r * 0.55} fill="#fff3c4" />
+            : <path transform={`translate(${x} ${y}) scale(${r / 3.4})`} d="M0 -4 L1.2 -1.2 L4 -1 L1.9 0.8 L2.6 3.8 L0 2.2 L-2.6 3.8 L-1.9 0.8 L-4 -1 L-1.2 -1.2Z" fill={i % 2 ? '#ffd75e' : '#fff0a8'} />}
+        </g>
+      ))}
     </g>
   );
 }
@@ -101,8 +127,8 @@ export function SantaSleigh() {
     let timer: ReturnType<typeof setTimeout>;
     let n = 0;
     const launch = () => {
-      const seconds = rand(6, 9);
-      setFlight({ id: ++n, top: rand(4, 72), dir: Math.random() < 0.5 ? 'r' : 'l', scale: rand(0.6, 1), seconds, bubble: Math.random() < 0.55 });
+      const seconds = rand(11, 15);
+      setFlight({ id: ++n, top: rand(4, 72), dir: Math.random() < 0.5 ? 'r' : 'l', scale: rand(0.6, 1), seconds, bubble: Math.random() < 0.6 });
       timer = setTimeout(() => { setFlight(null); timer = setTimeout(launch, rand(5, 8) * 1000); }, seconds * 1000);
     };
     timer = setTimeout(launch, 1500);
@@ -124,12 +150,13 @@ export function SantaSleigh() {
                   <span className="absolute -bottom-1.5 h-3 w-3 rotate-45 bg-white" style={{ [flight.dir === 'r' ? 'left' : 'right']: 22 }} />
                 </div>
               )}
-              <svg width="300" height="96" viewBox="0 0 300 96" role="presentation" style={{ transform: flight.dir === 'l' ? 'scaleX(-1)' : undefined }}>
+              <svg width="475" height="124" viewBox="-160 -24 475 124" role="presentation" style={{ transform: flight.dir === 'l' ? 'scaleX(-1)' : undefined }}>
                 <defs>
                   <linearGradient id="wmDeer" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#a8723f" /><stop offset="1" stopColor="#7d4f2a" /></linearGradient>
                   <linearGradient id="wmSleigh" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#d9303a" /><stop offset="1" stopColor="#9c1822" /></linearGradient>
                 </defs>
-                <Reindeer x={246} lead /><Reindeer x={192} /><Reindeer x={138} />
+                <Trail />
+                <Reindeer x={246} y={6} lead delay={0} /><Reindeer x={190} y={14} delay={-0.3} /><Reindeer x={134} y={22} delay={-0.6} />
                 <Sleigh />
               </svg>
             </div>
