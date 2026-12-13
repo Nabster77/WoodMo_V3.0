@@ -28,6 +28,8 @@ assert.equal(run('day', 3).avgGapSeconds, 60);
 
 const dlg = readFileSync(new URL('../src/components/Journal/AnalysisDialog.tsx', import.meta.url), 'utf8');
 assert.match(dlg, /nur Auswertung, es wird nichts verändert/);
+for (const t of ['Balken','Linie','Kreis','aria-expanded','LOCATION_COLORS']) assert.match(dlg, new RegExp(t));
 const screen = readFileSync(new URL('../src/components/Journal/JournalScreen.tsx', import.meta.url), 'utf8');
 for (const l of ['Tagesanalyse', 'Wochenanalyse', 'Monatsanalyse', 'Jahresanalyse']) assert.match(screen, new RegExp(l));
+assert.match(screen, /reine Pfand-Bons/); assert.match(screen, /Tag ihrer Eröffnung/);
 console.log('analysis ok');

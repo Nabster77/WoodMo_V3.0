@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { DateNav, shiftIsoDay, useDaySwipe } from '@/components/DateNav';
 import { SpiritBadge } from '@/components/POS/ProductTile';
-import { locationStyle } from '@/lib/locationColors';
+import { locationStyle, LOCATION_COLORS } from '@/lib/locationColors';
 import { exportJournalExcel } from '@/lib/journalExcel';
 import { compareJournalRows, compareJournalTransactions, type JournalSort } from '@/lib/journalOrdering';
 import { filterItemsForSearch, itemSearchText, normalizeSearch, paymentSearchText, txLevelSearchText } from '@/lib/journalSearch';
@@ -247,13 +247,13 @@ export function JournalScreen({ transactions: storedTransactions, stornos, categ
   const [analysisKind, setAnalysisKind] = useState<AnalysisKind | null>(null);
   // Aufschlüsselung: Verkäufe, Stornos (Gegenbuchung am Stornotag) und davon Bons aus früheren Zeiträumen.
   const breakdown = useMemo(() => {
-    let sales = 0, stornoSum = 0, salesCount = 0;
+    let sales = 0, stornoSum = 0, salesCount = 0, pfandOnlyCount = 0;
     for (const t of financialTx) {
-      if ((t as { isStornoProjection?: boolean }).isStornoProjection) stornoSum += t.subtotal; else { sales += t.subtotal; salesCount++; }
+      if ((t as { isStornoProjection?: boolean }).isStornoProjection) stornoSum += t.subtotal; else { sales += t.subtotal; salesCount++; if (t.subtotal === 0 && t.total < 0) pfandOnlyCount++; }
     }
     const earlier = filteredStornos.filter((r) => r.originalSnapshot.timestamp < start);
     const earlierSum = earlier.reduce((sum, r) => sum + r.originalSnapshot.subtotal, 0);
-    return { sales, stornoSum, salesCount, stornoCount: filteredStornos.length, earlierCount: earlier.length, earlierSum };
+    return { sales, stornoSum, salesCount, pfandOnlyCount, stornoCount: filteredStornos.length, earlierCount: earlier.length, earlierSum };
   }, [financialTx, filteredStornos, start]);
 
   const relevantSessions = useMemo(
@@ -479,6 +479,7 @@ export function JournalScreen({ transactions: storedTransactions, stornos, categ
           <div className="text-gray-600 dark:text-gray-400">
             Kassen gesamt: <span className="font-bold text-gray-900 dark:text-gray-100">{relevantSessions.length}</span>
           </div>
+          <div className="text-xs text-gray-500 dark:text-gray-400">Eine Kasse zählt am Tag ihrer Eröffnung, auch wenn sie über Mitternacht läuft.</div>
         </div>
       )}
 
@@ -508,12 +509,12 @@ export function JournalScreen({ transactions: storedTransactions, stornos, categ
 
       {locationFilter === 'all' && (byLocation.Bregenz.bons > 0 || byLocation.Friedrichshafen.bons > 0) && (
         <p className="mb-3 rounded-xl border border-gray-200 bg-white/60 px-3 py-2 text-xs text-gray-600 dark:border-gray-700 dark:bg-gray-800/60 dark:text-gray-300" data-testid="location-split">
-          Davon: Bregenz <strong>{formatCurrency(byLocation.Bregenz.revenue)}</strong> ({byLocation.Bregenz.bons} Bons) · Friedrichshafen <strong>{formatCurrency(byLocation.Friedrichshafen.revenue)}</strong> ({byLocation.Friedrichshafen.bons} Bons)
+          Davon: <span className="font-semibold" style={{ color: LOCATION_COLORS.Bregenz.strong }}>Bregenz</span> <strong>{formatCurrency(byLocation.Bregenz.revenue)}</strong> ({byLocation.Bregenz.bons} Bons) · <span className="font-semibold" style={{ color: LOCATION_COLORS.Friedrichshafen.strong }}>Friedrichshafen</span> <strong>{formatCurrency(byLocation.Friedrichshafen.revenue)}</strong> ({byLocation.Friedrichshafen.bons} Bons)
         </p>
       )}
       {breakdown.stornoCount > 0 && (
         <p className="mb-3 rounded-xl border border-gray-200 bg-white/60 px-3 py-2 text-xs text-gray-600 dark:border-gray-700 dark:bg-gray-800/60 dark:text-gray-300">
-          Rechnung: Verkäufe {formatCurrency(breakdown.sales)} ({breakdown.salesCount} Bons) {breakdown.stornoSum < 0 ? '−' : '+'} Stornos {formatCurrency(Math.abs(breakdown.stornoSum))} ({breakdown.stornoCount}) = Umsatz {formatCurrency(stats.total)} (ohne Pfand).
+          Rechnung: Verkäufe {formatCurrency(breakdown.sales)} ({breakdown.salesCount} Bons{breakdown.pfandOnlyCount > 0 ? `, davon ${breakdown.pfandOnlyCount} reine Pfand-Bons ohne Umsatz` : ''}) {breakdown.stornoSum < 0 ? '−' : '+'} Stornos {formatCurrency(Math.abs(breakdown.stornoSum))} ({breakdown.stornoCount}) = Umsatz {formatCurrency(stats.total)} (ohne Pfand).
           {breakdown.earlierCount > 0 && ` Davon betreffen ${breakdown.earlierCount} Stornos Bons aus der Zeit vor diesem Zeitraum (${formatCurrency(breakdown.earlierSum)}): Storno zählt am Stornotag, daher kann der Umsatz auch negativ werden.`}
         </p>
       )}
