@@ -23,6 +23,8 @@ import { DynamicIcon } from '@/components/DynamicIcon';
 import { buildJournalFileName, exportJournalPdf, exportJournalPdfBatch, openJournalPrintBatch, openJournalPrintDialog } from '@/lib/journalPdfFile';
 import { cashAuditRecordsFromSessions, closedSessionReport } from '@/lib/dailyReport';
 import { formatDailyCloseReceiptNumber } from '@/lib/dailyCloseReceipt';
+import { AnalysisDialog } from '@/components/Journal/AnalysisDialog';
+import type { AnalysisKind } from '@/lib/journalAnalysis';
 import { JournalPreviewDialog } from '@/components/Journal/JournalPreviewDialog';
 import { calculatePfandOverview, computeJournalStats, type JournalReportData } from '@/lib/journalPdf';
 import { mergeTaxByRate, getTaxByRate, isTaxFreeItem, isReducedRate, sortedRateKeys, transactionNet, transactionTax, transactionPfandTax } from '@/lib/tax';
@@ -225,6 +227,7 @@ export function JournalScreen({ transactions: storedTransactions, stornos, categ
   }, [financialTx, journalSearch, categories]);
 
   const stats = useMemo(() => computeJournalStats(financialTx), [financialTx]);
+  const [analysisKind, setAnalysisKind] = useState<AnalysisKind | null>(null);
   // Aufschlüsselung: Verkäufe, Stornos (Gegenbuchung am Stornotag) und davon Bons aus früheren Zeiträumen.
   const breakdown = useMemo(() => {
     let sales = 0, stornoSum = 0, salesCount = 0;
@@ -368,6 +371,18 @@ export function JournalScreen({ transactions: storedTransactions, stornos, categ
           </button>
         </div>
       </div>
+
+      <div className="mb-3 flex flex-wrap items-center gap-2" data-testid="analysis-buttons">
+        <span className="text-xs font-semibold text-gray-500 dark:text-gray-400">Analyse:</span>
+        {([['day', 'Tagesanalyse'], ['week', 'Wochenanalyse'], ['month', 'Monatsanalyse'], ['year', 'Jahresanalyse']] as const).map(([k, label]) => (
+          <button key={k} onClick={() => setAnalysisKind(k)}
+            className="rounded-xl border border-indigo-400 bg-white px-3 py-2 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-50 dark:border-indigo-500 dark:bg-gray-800 dark:text-indigo-300 dark:hover:bg-gray-700">{label}</button>
+        ))}
+      </div>
+      {analysisKind && <AnalysisDialog transactions={transactions} stornos={stornos} categories={categories}
+        location={locationFilter} locationLabel={sessionLocationLabel} initialKind={analysisKind}
+        initialAnchor={period === 'day' || period === 'custom' ? new Date(customFrom + 'T12:00:00').getTime() : Date.now()}
+        onClose={() => setAnalysisKind(null)} />}
 
       <div className="mb-3 flex flex-wrap items-center gap-3">
         <button type="button" aria-expanded={draft !== null} onClick={() => {
