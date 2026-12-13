@@ -253,7 +253,7 @@ export function JournalScreen({ transactions: storedTransactions, stornos, categ
   const sessionLocationLabel = locationFilter === 'all' ? 'Alle Standorte' : locationFilter;
   // Immer sichtbar, welcher Zeitraum angezeigt wird (z. B. „Dieses Jahr · 01.01.2026 – 13.12.2026“).
   const periodNames: Record<string, string> = {
-    daily: 'Heute', day: 'Tag', weekly: 'Diese Woche', lastweek: 'Letzte Woche',
+    daily: 'Heute', day: 'Tag', weekly: 'Diese Woche', 
     monthly: 'Dieser Monat', yearly: 'Dieses Jahr', custom: 'Individueller Zeitraum',
   };
   const rangeLabel = formatDate(start) === formatDate(end) ? formatDate(start) : `${formatDate(start)} – ${formatDate(end)}`;
@@ -380,7 +380,7 @@ export function JournalScreen({ transactions: storedTransactions, stornos, categ
         ))}
       </div>
       {analysisKind && <AnalysisDialog transactions={transactions} stornos={stornos} categories={categories}
-        location={locationFilter} locationLabel={sessionLocationLabel} initialKind={analysisKind}
+        initialLocation={locationFilter} initialKind={analysisKind}
         initialAnchor={period === 'day' || period === 'custom' ? new Date(customFrom + 'T12:00:00').getTime() : Date.now()}
         onClose={() => setAnalysisKind(null)} />}
 
@@ -415,7 +415,7 @@ export function JournalScreen({ transactions: storedTransactions, stornos, categ
             <select aria-label="Zeitraum" value={draft.period} onChange={event => edit({ period: event.target.value as Period })} className={journalInput}>
               <option value="daily">Heute</option>
               {draft.period === 'day' && <option value="day">Tag: {draft.customFrom}</option>}
-              <option value="weekly">Diese Woche</option><option value="lastweek">Letzte Woche</option>
+              <option value="weekly">Diese Woche</option>
               <option value="monthly">Dieser Monat</option><option value="yearly">Dieses Jahr</option>
               <option value="custom">Individueller Zeitraum</option>
             </select>

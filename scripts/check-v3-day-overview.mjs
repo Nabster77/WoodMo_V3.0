@@ -77,7 +77,7 @@ console.log('check-v3-day-overview (Journal-Anfangsbestand): OK');
 // Journal: „Heute“ springt über Mitternacht; „Letzte Woche“ (Mo–So) als Wochenjournal (18.11.2026).
 assert.match(journal, /const \[today, setToday\] = useState/);
 assert.match(journal, /\}, \[period, customFrom, customTo, today\]\);/);
-assert.match(journal, /<option value="lastweek">Letzte Woche<\/option>/);
+assert.doesNotMatch(journal, /<option value="lastweek">/); // 13.12.: "Letzte Woche" entfernt
 assert.match(journal, /buildJournalFileName\(period === 'lastweek' \? 'weekly' : period/);
 // Kassen-Übersicht: „PDF-Export“ speichert das PDF, „Drucken“ öffnet den Druck (vorher vertauscht).
 const adminButtons = readFileSync(new URL('../src/components/Admin/AdminScreen.tsx', import.meta.url), 'utf8');

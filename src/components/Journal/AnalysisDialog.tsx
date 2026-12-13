@@ -10,18 +10,22 @@ const KINDS: { kind: AnalysisKind; label: string }[] = [
   { kind: 'month', label: 'Monat' }, { kind: 'year', label: 'Jahr' },
 ];
 
+const qty = (n: number) => `${n < 0 ? '−' : ''}${Math.abs(n)}×`;
+
 function duration(seconds: number | null): string {
   if (seconds === null) return '–';
   const m = Math.floor(seconds / 60), s = seconds % 60;
   return m ? `${m} Min ${s} s` : `${s} s`;
 }
 
-export function AnalysisDialog({ transactions, stornos, categories, location, locationLabel, initialKind, initialAnchor, onClose }: {
+export function AnalysisDialog({ transactions, stornos, categories, initialLocation, initialKind, initialAnchor, onClose }: {
   transactions: readonly Transaction[]; stornos: readonly StornoRecord[]; categories: readonly Category[];
-  location: AnalysisLocation; locationLabel: string; initialKind: AnalysisKind; initialAnchor: number; onClose: () => void;
+  initialLocation: AnalysisLocation; initialKind: AnalysisKind; initialAnchor: number; onClose: () => void;
 }) {
   const [kind, setKind] = useState<AnalysisKind>(initialKind);
   const [anchor, setAnchor] = useState(initialAnchor);
+  const [location, setLocation] = useState<AnalysisLocation>(initialLocation);
+  const locationLabel = location === 'all' ? 'Alle Standorte' : location;
   const a = useMemo(() => computeAnalysis(transactions, stornos, categories, kind, anchor, location), [transactions, stornos, categories, kind, anchor, location]);
   const nextBlocked = shiftAnchor(kind, anchor, 1) > Date.now() && a.end >= Date.now();
   const maxRev = Math.max(0.01, ...a.buckets.map((b) => Math.abs(b.revenue)));
@@ -43,6 +47,10 @@ export function AnalysisDialog({ transactions, stornos, categories, location, lo
             <button key={k.kind} onClick={() => setKind(k.kind)}
               className={`rounded-xl px-3 py-2 text-xs font-semibold ${kind === k.kind ? 'bg-blue-600 text-white' : 'border border-gray-300 dark:border-gray-600'}`}>{k.label}</button>
           ))}
+          <select value={location} onChange={(e) => setLocation(e.target.value as AnalysisLocation)} aria-label="Standort"
+            className="rounded-xl border border-gray-300 bg-white px-3 py-2 text-xs font-semibold dark:border-gray-600 dark:bg-gray-800">
+            <option value="all">Alle Standorte</option><option value="Bregenz">Bregenz</option><option value="Friedrichshafen">Friedrichshafen</option>
+          </select>
           <div className="ml-auto flex items-center gap-1">
             <button onClick={() => setAnchor(shiftAnchor(kind, anchor, -1))} aria-label="Zurück" className="rounded-xl border border-gray-300 p-2 dark:border-gray-600"><ChevronLeft className="h-4 w-4" /></button>
             <button onClick={() => setAnchor(Date.now())} className="rounded-xl border border-gray-300 px-3 py-2 text-xs font-semibold dark:border-gray-600">Heute</button>
@@ -95,7 +103,7 @@ export function AnalysisDialog({ transactions, stornos, categories, location, lo
           <section className="rounded-xl border border-gray-200 p-3 dark:border-gray-700">
             <h3 className="mb-2 text-sm font-bold">Warengruppen</h3>
             {a.groups.length === 0 ? <p className="text-xs text-gray-500">Keine Verkäufe im Zeitraum.</p> : a.groups.map((g) => (
-              <div key={g.name} className="flex justify-between border-t border-gray-100 py-1 text-xs dark:border-gray-800"><span>{g.name} ({g.quantity}×)</span><strong>{formatCurrency(g.revenue)}</strong></div>
+              <div key={g.name} className="flex justify-between border-t border-gray-100 py-1 text-xs dark:border-gray-800"><span>{g.name} ({qty(g.quantity)})</span><strong>{formatCurrency(g.revenue)}</strong></div>
             ))}
           </section>
           <section className="rounded-xl border border-gray-200 p-3 dark:border-gray-700">
@@ -103,7 +111,7 @@ export function AnalysisDialog({ transactions, stornos, categories, location, lo
             <div className="max-h-72 overflow-y-auto">
               {a.articles.length === 0 ? <p className="text-xs text-gray-500">Keine Verkäufe im Zeitraum.</p> : a.articles.map((x) => (
                 <div key={x.name} className="border-t border-gray-100 py-1 text-xs dark:border-gray-800">
-                  <div className="flex justify-between"><span className="truncate">{x.name}</span><span className="shrink-0 pl-2">{x.quantity}× · <strong>{formatCurrency(x.revenue)}</strong></span></div>
+                  <div className="flex justify-between"><span className="truncate">{x.name}</span><span className="shrink-0 pl-2">{qty(x.quantity)} · <strong>{formatCurrency(x.revenue)}</strong></span></div>
                   <div className="h-1 rounded bg-gray-100 dark:bg-gray-800"><div className="h-1 rounded bg-blue-500" style={{ width: `${Math.max(1, Math.abs(x.revenue) / maxQty * 100)}%` }} /></div>
                 </div>
               ))}
