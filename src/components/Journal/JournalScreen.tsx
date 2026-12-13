@@ -233,6 +233,17 @@ export function JournalScreen({ transactions: storedTransactions, stornos, categ
   }, [financialTx, journalSearch, categories]);
 
   const stats = useMemo(() => computeJournalStats(financialTx), [financialTx]);
+  // Bei „Alle Standorte“: Umsatz und Bons je Standort, damit man die Einzelwerte (z. B. Bregenz) wiedererkennt.
+  const byLocation = useMemo(() => {
+    const rows = { Bregenz: { revenue: 0, bons: 0 }, Friedrichshafen: { revenue: 0, bons: 0 } };
+    for (const t of financialTx) {
+      const r = rows[t.location as 'Bregenz' | 'Friedrichshafen'];
+      if (!r) continue;
+      r.revenue += t.subtotal;
+      if (!(t as { isStornoProjection?: boolean }).isStornoProjection) r.bons++;
+    }
+    return rows;
+  }, [financialTx]);
   const [analysisKind, setAnalysisKind] = useState<AnalysisKind | null>(null);
   // Aufschlüsselung: Verkäufe, Stornos (Gegenbuchung am Stornotag) und davon Bons aus früheren Zeiträumen.
   const breakdown = useMemo(() => {
@@ -495,6 +506,11 @@ export function JournalScreen({ transactions: storedTransactions, stornos, categ
         </div>
       </div>
 
+      {locationFilter === 'all' && (byLocation.Bregenz.bons > 0 || byLocation.Friedrichshafen.bons > 0) && (
+        <p className="mb-3 rounded-xl border border-gray-200 bg-white/60 px-3 py-2 text-xs text-gray-600 dark:border-gray-700 dark:bg-gray-800/60 dark:text-gray-300" data-testid="location-split">
+          Davon: Bregenz <strong>{formatCurrency(byLocation.Bregenz.revenue)}</strong> ({byLocation.Bregenz.bons} Bons) · Friedrichshafen <strong>{formatCurrency(byLocation.Friedrichshafen.revenue)}</strong> ({byLocation.Friedrichshafen.bons} Bons)
+        </p>
+      )}
       {breakdown.stornoCount > 0 && (
         <p className="mb-3 rounded-xl border border-gray-200 bg-white/60 px-3 py-2 text-xs text-gray-600 dark:border-gray-700 dark:bg-gray-800/60 dark:text-gray-300">
           Rechnung: Verkäufe {formatCurrency(breakdown.sales)} ({breakdown.salesCount} Bons) {breakdown.stornoSum < 0 ? '−' : '+'} Stornos {formatCurrency(Math.abs(breakdown.stornoSum))} ({breakdown.stornoCount}) = Umsatz {formatCurrency(stats.total)} (ohne Pfand).

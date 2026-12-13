@@ -32,6 +32,7 @@ export function AnalysisDialog({ transactions, stornos, categories, initialLocat
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
   const a = useMemo(() => computeAnalysis(transactions, stornos, categories, kind, anchor, location), [transactions, stornos, categories, kind, anchor, location]);
+  const split = useMemo(() => location !== 'all' ? null : (['Bregenz', 'Friedrichshafen'] as const).map((l) => ({ l, a: computeAnalysis(transactions, stornos, categories, kind, anchor, l) })), [transactions, stornos, categories, kind, anchor, location]);
   const nextBlocked = shiftAnchor(kind, anchor, 1) > Date.now() && a.end >= Date.now();
   const maxRev = Math.max(0.01, ...a.buckets.map((b) => Math.abs(b.revenue)));
   const maxQty = Math.max(1, ...a.articles.map((x) => Math.abs(x.revenue)));
@@ -73,6 +74,7 @@ export function AnalysisDialog({ transactions, stornos, categories, initialLocat
           <Card label="Umsatz Bar (ohne Pfand)" value={formatCurrency(a.payment.cash)} />
           <Card label="Umsatz Karte (ohne Pfand)" value={formatCurrency(a.payment.card)} />
         </div>
+        {split && <p className="mb-2 text-xs text-gray-600 dark:text-gray-300">Davon: {split.map(({ l, a: x }, i) => <span key={l}>{i ? ' · ' : ''}{l} <strong>{formatCurrency(x.revenue)}</strong> ({x.bons} Bons)</span>)}</p>}
         <p className="mb-3 text-xs text-gray-600 dark:text-gray-300">
           Rechnung: Verkäufe {formatCurrency(a.salesRevenue)} {a.stornoRevenue < 0 ? '−' : '+'} Stornos {formatCurrency(Math.abs(a.stornoRevenue))} = {formatCurrency(a.revenue)}.
           Stornos zählen am Stornotag. Abstand: aufeinanderfolgende Bons je Standort und Tag, Pausen über 30 Minuten zählen nicht. Eine Suche im Journal wird in der Analyse nicht berücksichtigt.
