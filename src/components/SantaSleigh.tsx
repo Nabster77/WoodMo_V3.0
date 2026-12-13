@@ -118,9 +118,9 @@ export function SantaSleigh() {
           <div style={{ transform: `scale(${flight.scale})`, transformOrigin: 'left top' }}>
             <div className="woodmo-santa-bob relative">
               {flight.bubble && (
-                <div className="woodmo-santa-bubble absolute -top-9 whitespace-nowrap rounded-2xl bg-white px-3 py-1 text-xs font-extrabold text-red-700 shadow-md"
+                <div className="woodmo-santa-bubble absolute -top-[3.9rem] whitespace-nowrap rounded-2xl bg-white px-3.5 py-1.5 text-center text-[15px] font-extrabold leading-tight text-red-700 shadow-md"
                   style={{ [flight.dir === 'r' ? 'left' : 'right']: 60, animationDuration: `${flight.seconds}s` }}>
-                  Merry Christmas! 🎄
+                  Merry<br />Christmas! 🎄
                   <span className="absolute -bottom-1.5 h-3 w-3 rotate-45 bg-white" style={{ [flight.dir === 'r' ? 'left' : 'right']: 22 }} />
                 </div>
               )}
