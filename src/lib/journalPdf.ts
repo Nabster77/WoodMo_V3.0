@@ -254,11 +254,13 @@ function articleRows(txs: Transaction[], sort?: JournalSort): { rows: string; be
       g.total += item.price * item.quantity;
     }
   }
-  const ordered = [...artMap.values()].sort((a, b) => sort ? compareJournalRows(a, b, sort) : b.total - a.total);
+  // 13.12.: „Keine Sortierung“ wie bisher behandeln (Umsatz absteigend, Bestseller nach Menge).
+  const effectiveSort = sort === 'none' ? undefined : sort;
+  const ordered = [...artMap.values()].sort((a, b) => effectiveSort ? compareJournalRows(a, b, effectiveSort) : b.total - a.total);
   const rows = ordered
     .map((g) => `<tr><td>${itemNameHtml(g.name, g.productId)}</td><td style="text-align:right">${g.taxRate === 0 ? 'steuerfrei' : `${g.taxRate}%`}</td><td style="text-align:right">${g.count}</td><td style="text-align:right"><b>${formatCurrency(g.total)}</b></td></tr>`)
     .join('');
-  const bestRows = (sort ? ordered : [...artMap.values()].filter(g => g.total > 0).sort((a, b) => b.count - a.count).slice(0, 10))
+  const bestRows = (effectiveSort ? ordered : [...artMap.values()].filter(g => g.total > 0).sort((a, b) => b.count - a.count).slice(0, 10))
     .map((g, i) => `<tr><td>${i + 1}</td><td>${itemNameHtml(g.name, g.productId)}</td><td style="text-align:right">${g.count}</td><td style="text-align:right"><b>${formatCurrency(g.total)}</b></td></tr>`)
     .join('');
   return { rows, bestRows, artMap };

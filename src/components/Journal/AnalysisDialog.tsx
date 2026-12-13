@@ -1,0 +1,231 @@
+import { useEffect, useMemo, useState } from 'react';
+import { X, ChevronLeft, ChevronRight, ChevronDown } from 'lucide-react';
+import type { ReactNode } from 'react';
+import type { Category, Transaction } from '@/types';
+import type { StornoRecord } from '@/lib/stornoRules';
+import { computeAnalysis, shiftAnchor, type AnalysisKind, type AnalysisLocation } from '@/lib/journalAnalysis';
+import { formatCurrency } from '@/lib/format';
+import { LOCATION_COLORS } from '@/lib/locationColors';
+
+type ChartType = 'bar' | 'line' | 'pie';
+const CHART_TYPES: { type: ChartType; label: string }[] = [{ type: 'bar', label: 'Balken' }, { type: 'line', label: 'Linie' }, { type: 'pie', label: 'Kreis' }];
+const BLUE = LOCATION_COLORS.Bregenz.strong, GREEN = LOCATION_COLORS.Friedrichshafen.strong;
+const PIE_COLORS = ['#2563eb', '#16a34a', '#f59e0b', '#9333ea', '#ef4444', '#0891b2', '#db2777', '#65a30d', '#ea580c', '#4f46e5', '#0d9488', '#a16207'];
+
+const KINDS: { kind: AnalysisKind; label: string }[] = [
+  { kind: 'day', label: 'Tag' }, { kind: 'week', label: 'Woche' },
+  { kind: 'month', label: 'Monat' }, { kind: 'year', label: 'Jahr' },
+];
+
+const qty = (n: number) => `${n < 0 ? '−' : ''}${Math.abs(n)}×`;
+
+function duration(seconds: number | null): string {
+  if (seconds === null) return '–';
+  const m = Math.floor(seconds / 60), s = seconds % 60;
+  return m ? `${m} Min ${s} s` : `${s} s`;
+}
+
+export function AnalysisDialog({ transactions, stornos, categories, initialLocation, initialKind, initialAnchor, onClose }: {
+  transactions: readonly Transaction[]; stornos: readonly StornoRecord[]; categories: readonly Category[];
+  initialLocation: AnalysisLocation; initialKind: AnalysisKind; initialAnchor: number; onClose: () => void;
+}) {
+  const [kind, setKind] = useState<AnalysisKind>(initialKind);
+  const [anchor, setAnchor] = useState(initialAnchor);
+  const [location, setLocation] = useState<AnalysisLocation>(initialLocation);
+  const [chartType, setChartType] = useState<ChartType>('bar');
+  const [open, setOpen] = useState({ chart: true, table: false, groups: true, articles: true });
+  const toggle = (k: keyof typeof open) => setOpen((o) => ({ ...o, [k]: !o[k] }));
+  const locationLabel = location === 'all' ? 'Alle Standorte' : location;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+  const a = useMemo(() => computeAnalysis(transactions, stornos, categories, kind, anchor, location), [transactions, stornos, categories, kind, anchor, location]);
+  const split = useMemo(() => location !== 'all' ? null : (['Bregenz', 'Friedrichshafen'] as const).map((l) => ({ l, a: computeAnalysis(transactions, stornos, categories, kind, anchor, l) })), [transactions, stornos, categories, kind, anchor, location]);
+  const nextBlocked = shiftAnchor(kind, anchor, 1) > Date.now() && a.end >= Date.now();
+  const maxRev = Math.max(0.01, ...a.buckets.map((b) => Math.abs(b.revenue)));
+  const locColor = location === 'all' ? '#64748b' : LOCATION_COLORS[location].strong;
+  const maxQty = Math.max(1, ...a.articles.map((x) => Math.abs(x.revenue)));
+
+  return (
+    <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/60 p-3">
+      <div className="my-2 w-full max-w-4xl rounded-2xl bg-white p-4 text-gray-900 shadow-xl dark:bg-gray-900 dark:text-gray-100">
+        <div className="mb-3 flex items-center justify-between gap-2">
+          <div>
+            <h2 className="text-lg font-bold">{a.title} · <span style={{ color: location === 'all' ? undefined : locColor }}>{locationLabel}</span></h2>
+            <p className="text-xs text-gray-500 dark:text-gray-400">{a.rangeLabel} · nur Auswertung, es wird nichts verändert</p>
+          </div>
+          <button onClick={onClose} aria-label="Schließen" className="rounded-xl border border-gray-300 p-2 dark:border-gray-600"><X className="h-4 w-4" /></button>
+        </div>
+
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          {KINDS.map((k) => (
+            <button key={k.kind} onClick={() => setKind(k.kind)}
+              className={`rounded-xl px-3 py-2 text-xs font-semibold ${kind === k.kind ? 'bg-blue-600 text-white' : 'border border-gray-300 dark:border-gray-600'}`}>{k.label}</button>
+          ))}
+          <div className="flex gap-1" role="group" aria-label="Standort">
+            {([['all', 'Alle Standorte', '#64748b'], ['Bregenz', 'Bregenz', BLUE], ['Friedrichshafen', 'Friedrichshafen', GREEN]] as const).map(([v, label, c]) => (
+              <button key={v} onClick={() => setLocation(v)} aria-pressed={location === v}
+                style={location === v ? { backgroundColor: c, borderColor: c, color: '#fff' } : { borderColor: c, color: c }}
+                className="rounded-xl border-2 px-3 py-2 text-xs font-semibold">{label}</button>
+            ))}
+          </div>
+          <div className="ml-auto flex items-center gap-1">
+            <button onClick={() => setAnchor(shiftAnchor(kind, anchor, -1))} aria-label="Zurück" className="rounded-xl border border-gray-300 p-2 dark:border-gray-600"><ChevronLeft className="h-4 w-4" /></button>
+            <button onClick={() => setAnchor(Date.now())} className="rounded-xl border border-gray-300 px-3 py-2 text-xs font-semibold dark:border-gray-600">Heute</button>
+            <button disabled={nextBlocked} onClick={() => setAnchor(shiftAnchor(kind, anchor, 1))} aria-label="Weiter" className="rounded-xl border border-gray-300 p-2 disabled:opacity-40 dark:border-gray-600"><ChevronRight className="h-4 w-4" /></button>
+          </div>
+        </div>
+
+        <div className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <Card label="Umsatz (ohne Pfand)" value={formatCurrency(a.revenue)} />
+          <Card label="Bons" value={String(a.bons)} />
+          <Card label="Ø Bon" value={formatCurrency(a.avgBon)} />
+          <Card label="Ø Abstand zwischen Bons" value={duration(a.avgGapSeconds)} />
+          <Card label="Stornos" value={`${a.stornos} (${formatCurrency(a.stornoRevenue)})`} />
+          <Card label="Pfand-Saldo" value={formatCurrency(a.pfandSaldo)} />
+          <Card label="Umsatz Bar (ohne Pfand)" value={formatCurrency(a.payment.cash)} />
+          <Card label="Umsatz Karte (ohne Pfand)" value={formatCurrency(a.payment.card)} />
+        </div>
+        {split && <p className="mb-2 text-xs text-gray-600 dark:text-gray-300">Davon: {split.map(({ l, a: x }, i) => <span key={l}>{i ? ' · ' : ''}<span style={{ color: LOCATION_COLORS[l].strong }} className="font-semibold">{l}</span> <strong>{formatCurrency(x.revenue)}</strong> ({x.bons} Bons)</span>)}</p>}
+        <p className="mb-3 text-xs text-gray-600 dark:text-gray-300">
+          Rechnung: Verkäufe {formatCurrency(a.salesRevenue)} {a.stornoRevenue < 0 ? '−' : '+'} Stornos {formatCurrency(Math.abs(a.stornoRevenue))} = {formatCurrency(a.revenue)}.
+          Stornos zählen am Stornotag. Abstand: aufeinanderfolgende Bons je Standort und Tag, Pausen über 30 Minuten zählen nicht. Eine Suche im Journal wird in der Analyse nicht berücksichtigt.
+        </p>
+
+        <Section title={`${a.bucketTitle} (${a.bucketCount} Abschnitte)`} open={open.chart} onToggle={() => toggle('chart')}
+          right={<div className="flex gap-1" role="group" aria-label="Diagrammart">{CHART_TYPES.map((c) => (
+            <button key={c.type} onClick={() => setChartType(c.type)} aria-pressed={chartType === c.type}
+              className={`rounded-lg px-2 py-1 text-[11px] font-semibold ${chartType === c.type ? 'bg-blue-600 text-white' : 'border border-gray-300 dark:border-gray-600'}`}>{c.label}</button>))}</div>}>
+          {chartType === 'bar' && (
+            <>
+              <div className="flex h-40 items-end gap-0.5" role="img" aria-label={a.bucketTitle}>
+                {a.buckets.map((b, i) => {
+                  const parts = split ? split.map(({ l, a: x }) => ({ l, v: x.buckets[i]?.revenue ?? 0 })) : null;
+                  const mixed = parts && parts.some((p) => p.v < 0);
+                  return (
+                    <div key={i} className="flex h-full min-w-0 flex-1 flex-col items-center justify-end" title={`${b.label}: ${formatCurrency(b.revenue)} · ${b.bons} Bons${parts ? ' (' + parts.map((p) => `${p.l} ${formatCurrency(p.v)}`).join(', ') + ')' : ''}`}>
+                      {parts && !mixed && b.revenue > 0 ? (
+                        <div className="flex w-full flex-col justify-end" style={{ height: `${Math.max(1, b.revenue / maxRev * 100)}%` }}>
+                          {parts.map((p) => p.v > 0 ? <div key={p.l} style={{ height: `${p.v / b.revenue * 100}%`, backgroundColor: LOCATION_COLORS[p.l].strong }} /> : null)}
+                        </div>
+                      ) : (
+                        <div className={b.revenue < 0 ? 'w-full bg-red-500' : 'w-full'} style={{ height: `${Math.max(1, Math.abs(b.revenue) / maxRev * 100)}%`, opacity: b.revenue === 0 ? 0.15 : 1, backgroundColor: b.revenue < 0 ? undefined : locColor === '#64748b' ? BLUE : locColor }} />
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+              <div className="mt-1 flex gap-0.5 text-[9px] text-gray-500">
+                {a.buckets.map((b, i) => <span key={i} className="min-w-0 flex-1 truncate text-center">{b.label}</span>)}
+              </div>
+            </>
+          )}
+          {chartType === 'line' && <LineChart a={a} split={split} locColor={locColor} />}
+          {chartType === 'pie' && <PieChart buckets={a.buckets} />}
+          {split && <Legend />}
+          <p className={`mt-2 text-xs font-semibold ${a.bucketsMatchTotal ? 'text-green-600' : 'text-red-600'}`}>
+            {a.bucketsMatchTotal ? `Kontrolle ok: Summe der ${a.bucketCount} Abschnitte = Gesamtumsatz` : 'Kontrolle FEHLER: Summe der Abschnitte weicht vom Gesamtumsatz ab'}
+          </p>
+        </Section>
+
+        <Section title="Tabelle je Abschnitt" open={open.table} onToggle={() => toggle('table')}>
+          <div className="max-h-60 overflow-y-auto text-xs">
+            <table className="w-full">
+              <thead><tr className="text-left text-gray-500"><th>Abschnitt</th><th className="text-right">Bons</th><th className="text-right">Umsatz</th></tr></thead>
+              <tbody>
+                {a.buckets.map((b, i) => <tr key={i} className="border-t border-gray-100 dark:border-gray-800"><td>{b.label}</td><td className="text-right">{b.bons}</td><td className="text-right">{formatCurrency(b.revenue)}</td></tr>)}
+                <tr className="border-t-2 border-gray-300 font-bold dark:border-gray-600"><td>Summe</td><td className="text-right">{a.buckets.reduce((s, b) => s + b.bons, 0)}</td><td className="text-right">{formatCurrency(a.buckets.reduce((s, b) => s + b.revenue, 0))}</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </Section>
+
+        <Section title="Warengruppen" open={open.groups} onToggle={() => toggle('groups')}>
+          {a.groups.length === 0 ? <p className="text-xs text-gray-500">Keine Verkäufe im Zeitraum.</p> : a.groups.map((g) => (
+            <div key={g.name} className="flex justify-between border-t border-gray-100 py-1 text-xs dark:border-gray-800"><span>{g.name} ({qty(g.quantity)})</span><strong>{formatCurrency(g.revenue)}</strong></div>
+          ))}
+        </Section>
+
+        <Section title="Was wurde verkauft (nach Umsatz)" open={open.articles} onToggle={() => toggle('articles')}>
+          <div className="max-h-72 overflow-y-auto">
+            {a.articles.length === 0 ? <p className="text-xs text-gray-500">Keine Verkäufe im Zeitraum.</p> : a.articles.map((x) => (
+              <div key={x.name} className="border-t border-gray-100 py-1 text-xs dark:border-gray-800">
+                <div className="flex justify-between"><span className="truncate">{x.name}</span><span className="shrink-0 pl-2">{qty(x.quantity)} · <strong>{formatCurrency(x.revenue)}</strong></span></div>
+                <div className="h-1 rounded bg-gray-100 dark:bg-gray-800"><div className="h-1 rounded" style={{ width: `${Math.max(1, Math.abs(x.revenue) / maxQty * 100)}%`, backgroundColor: locColor === '#64748b' ? BLUE : locColor }} /></div>
+              </div>
+            ))}
+          </div>
+        </Section>
+      </div>
+    </div>
+  );
+}
+
+function Section({ title, open, onToggle, right, children }: { title: string; open: boolean; onToggle: () => void; right?: ReactNode; children: ReactNode }) {
+  return (
+    <section className="mb-3 rounded-xl border border-gray-200 p-3 dark:border-gray-700">
+      <div className="flex items-center justify-between gap-2">
+        <button onClick={onToggle} aria-expanded={open} className="flex items-center gap-1 text-sm font-bold">
+          <ChevronDown className={`h-4 w-4 transition-transform ${open ? '' : '-rotate-90'}`} />{title}
+        </button>
+        {open && right}
+      </div>
+      {open && <div className="mt-2">{children}</div>}
+    </section>
+  );
+}
+
+function Legend() {
+  return <p className="mt-1 flex gap-3 text-[11px]"><span style={{ color: BLUE }}>■ Bregenz</span><span style={{ color: GREEN }}>■ Friedrichshafen</span></p>;
+}
+
+function LineChart({ a, split, locColor }: { a: ReturnType<typeof computeAnalysis>; split: { l: 'Bregenz' | 'Friedrichshafen'; a: ReturnType<typeof computeAnalysis> }[] | null; locColor: string }) {
+  const W = 600, H = 160, n = a.buckets.length;
+  const series = [
+    ...(split ? split.map(({ l, a: x }) => ({ key: l, color: LOCATION_COLORS[l].strong, vals: x.buckets.map((b) => b.revenue), dash: false })) : []),
+    { key: 'gesamt', color: split ? '#94a3b8' : locColor, vals: a.buckets.map((b) => b.revenue), dash: !!split },
+  ];
+  const all = series.flatMap((s) => s.vals);
+  const max = Math.max(0.01, ...all), min = Math.min(0, ...all);
+  const x = (i: number) => (n <= 1 ? W / 2 : (i / (n - 1)) * (W - 20) + 10);
+  const y = (v: number) => H - 10 - ((v - min) / (max - min)) * (H - 20);
+  return (
+    <>
+      <svg viewBox={`0 0 ${W} ${H}`} className="h-40 w-full" role="img" aria-label={a.bucketTitle}>
+        <line x1="0" x2={W} y1={y(0)} y2={y(0)} stroke="#94a3b8" strokeWidth="0.5" />
+        {series.map((s) => <polyline key={s.key} fill="none" stroke={s.color} strokeWidth="2" strokeDasharray={s.dash ? '4 3' : undefined} points={s.vals.map((v, i) => `${x(i)},${y(v)}`).join(' ')} />)}
+      </svg>
+      <div className="mt-1 flex gap-0.5 text-[9px] text-gray-500">{a.buckets.map((b, i) => <span key={i} className="min-w-0 flex-1 truncate text-center">{b.label}</span>)}</div>
+    </>
+  );
+}
+
+function PieChart({ buckets }: { buckets: { label: string; revenue: number }[] }) {
+  const parts = buckets.map((b, i) => ({ ...b, color: PIE_COLORS[i % PIE_COLORS.length] })).filter((b) => b.revenue > 0);
+  const total = parts.reduce((s, b) => s + b.revenue, 0);
+  if (total <= 0) return <p className="text-xs text-gray-500">Keine Umsätze im Zeitraum.</p>;
+  let acc = 0;
+  const R = 70;
+  const slices = parts.map((p) => {
+    const a0 = (acc / total) * 2 * Math.PI; acc += p.revenue; const a1 = (acc / total) * 2 * Math.PI;
+    const pt = (t: number) => `${80 + R * Math.sin(t)},${80 - R * Math.cos(t)}`;
+    const d = parts.length === 1 ? `M80,${80 - R} A${R},${R} 0 1 1 79.99,${80 - R} Z` : `M80,80 L${pt(a0)} A${R},${R} 0 ${a1 - a0 > Math.PI ? 1 : 0} 1 ${pt(a1)} Z`;
+    return { ...p, d, pct: (p.revenue / total) * 100 };
+  });
+  return (
+    <div className="flex flex-wrap items-center gap-4">
+      <svg viewBox="0 0 160 160" className="h-44 w-44" role="img" aria-label="Kreisdiagramm">
+        {slices.map((s) => <path key={s.label} d={s.d} fill={s.color} stroke="#fff" strokeWidth="0.5"><title>{`${s.label}: ${formatCurrency(s.revenue)} (${s.pct.toFixed(1)} %)`}</title></path>)}
+      </svg>
+      <div className="grid grid-cols-2 gap-x-4 text-[11px]">
+        {slices.map((s) => <span key={s.label}><span style={{ color: s.color }}>■</span> {s.label}: {s.pct.toFixed(1)} %</span>)}
+      </div>
+    </div>
+  );
+}
+
+function Card({ label, value }: { label: string; value: string }) {
+  return <div className="rounded-xl border border-gray-200 px-3 py-2 dark:border-gray-700"><p className="text-[10px] text-gray-500 dark:text-gray-400">{label}</p><p className="text-sm font-bold">{value}</p></div>;
+}
