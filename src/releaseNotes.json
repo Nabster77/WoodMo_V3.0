@@ -1,12 +1,10 @@
 {
-  "version": "3.47.10",
-  "title": "WOODMO Update 3.47.10: Journal mit klarem Zeitraum und Rechnung, neue Tages-/Wochen-/Monats-/Jahresanalyse, Wetter in der Analyse, Nikolaus-Schlitten",
+  "version": "3.47.11",
+  "title": "WOODMO Update 3.47.11: Analyse mit klaren Beschriftungen, einfacherer Tabelle und Details per Antippen",
   "notes": [
-    "Journal: Überschrift zeigt Zeitraum und Standort. Neue Zeile „Rechnung: Verkäufe − Stornos = Umsatz“; Stornos zählen am Stornotag und zeigen den Originalbon.",
-    "Journal: bei „Alle Standorte“ Aufteilung auf Bregenz (blau) und Friedrichshafen (grün). Hinweise zu reinen Pfand-Bons und zu Kassen über Mitternacht.",
-    "Neu: Tages-, Wochen-, Monats- und Jahresanalyse (nur Auswertung) mit Standortwahl, Balken-, Linien- oder Kreisdiagramm und aufklappbaren Bereichen.",
-    "Die Analyse zeigt das Wetter: am Tag je Standort mit Verlauf (Vormittag, Nachmittag, Abend); für Woche, Monat und Jahr als Zeitraum-Zusammenfassung (Ø Temperatur, Sonne, Niederschlag, Regen-/Schnee-/Sonnentage). Quelle DWD bzw. Open-Meteo. Ohne Internet: kein Wetter, die Analyse läuft normal.",
-    "Neu: animierter Nikolaus-Schlitten auf dem Startbildschirm.",
-    "Buchungen, Kassenbestände, Tagesabschlüsse, Export, Import und Zurücksetzen bleiben unverändert."
+    "Analyse: Wochentag und Datum statt Nummern (z. B. „Di 01.12.“, „17–18 Uhr“, Monatsname); Tage, die noch nicht stattgefunden haben, werden nicht mehr gezeigt.",
+    "Analyse: einfachere Tabelle je Stunde/Tag/Monat, bei „Alle Standorte“ mit Spalten für Bregenz und Friedrichshafen; neue Zeile mit stärkstem Zeitabschnitt und Durchschnitt.",
+    "Analyse: Balken, Punkte und Kreisstücke sind antippbar, die Details (Zeit, Umsatz, Bons) stehen darüber. Artikelliste zunächst zugeklappt, Scroll-Leisten verdecken keine Beträge mehr.",
+    "Nur Anzeige: Buchungen, Kassenbestände, Tagesabschlüsse, Export, Import und Zurücksetzen bleiben unverändert."
   ]
 }

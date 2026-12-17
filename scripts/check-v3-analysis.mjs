@@ -25,9 +25,18 @@ assert.equal(run('day', 13).bucketCount, 24);
 assert.equal(computeAnalysis(tx, st, cats, 'month', new Date(2026, 1, 10).getTime(), 'all').bucketCount, 28);
 assert.equal(run('month', 13, 'Bregenz').revenue + run('month', 13, 'Friedrichshafen').revenue, run('month', 13).revenue);
 assert.equal(run('day', 3).avgGapSeconds, 60);
+// Beschriftungen: Wochentag + Datum statt nackter Nummern (Dez 2026: 1.12. = Dienstag)
+assert.equal(run('month', 13).buckets[0].fullLabel, 'Di 01.12.');
+assert.equal(run('month', 13).buckets[30].fullLabel, 'Do 31.12.');
+assert.equal(run('week', 13).buckets[0].fullLabel, 'Mo 07.12.');
+assert.equal(run('day', 13).buckets[17].fullLabel, '17–18 Uhr');
+assert.equal(run('year', 13).buckets[11].fullLabel, 'Dezember');
+assert.ok(run('month', 13).buckets.every((b, i, arr) => i === 0 || b.startTs > arr[i - 1].startTs), 'Abschnitte zeitlich aufsteigend');
 
 const dlg = readFileSync(new URL('../src/components/Journal/AnalysisDialog.tsx', import.meta.url), 'utf8');
 assert.match(dlg, /nur Auswertung, es wird nichts verändert/);
+assert.doesNotMatch(dlg, /Abschnitte\)/, 'keine „31 Abschnitte“-Überschrift mehr');
+assert.match(dlg, /bis heute/, 'Zukunftstage werden nicht angezeigt');
 for (const t of ['Balken','Linie','Kreis','aria-expanded','LOCATION_COLORS']) assert.match(dlg, new RegExp(t));
 const screen = readFileSync(new URL('../src/components/Journal/JournalScreen.tsx', import.meta.url), 'utf8');
 for (const l of ['Tagesanalyse', 'Wochenanalyse', 'Monatsanalyse', 'Jahresanalyse']) assert.match(screen, new RegExp(l));

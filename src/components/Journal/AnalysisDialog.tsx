@@ -34,7 +34,9 @@ export function AnalysisDialog({ transactions, stornos, categories, initialLocat
   const [anchor, setAnchor] = useState(initialAnchor);
   const [location, setLocation] = useState<AnalysisLocation>(initialLocation);
   const [chartType, setChartType] = useState<ChartType>('bar');
-  const [open, setOpen] = useState({ chart: true, table: false, groups: true, articles: true });
+  const [open, setOpen] = useState({ chart: true, table: false, groups: true, articles: false });
+  const [sel, setSel] = useState<number | null>(null);
+  useEffect(() => { setSel(null); }, [kind, anchor, location]);
   const toggle = (k: keyof typeof open) => setOpen((o) => ({ ...o, [k]: !o[k] }));
   const locationLabel = location === 'all' ? 'Alle Standorte' : location;
   useEffect(() => {
@@ -45,7 +47,25 @@ export function AnalysisDialog({ transactions, stornos, categories, initialLocat
   const a = useMemo(() => computeAnalysis(transactions, stornos, categories, kind, anchor, location), [transactions, stornos, categories, kind, anchor, location]);
   const split = useMemo(() => location !== 'all' ? null : (['Bregenz', 'Friedrichshafen'] as const).map((l) => ({ l, a: computeAnalysis(transactions, stornos, categories, kind, anchor, l) })), [transactions, stornos, categories, kind, anchor, location]);
   const nextBlocked = shiftAnchor(kind, anchor, 1) > Date.now() && a.end >= Date.now();
-  const maxRev = Math.max(0.01, ...a.buckets.map((b) => Math.abs(b.revenue)));
+  // Nur Abschnitte zeigen, die schon stattgefunden haben (keine Zukunftstage); beim Tag nur die Stunden mit Verkäufen.
+  const items = useMemo(() => {
+    const now = Date.now();
+    let list = a.buckets.map((b, i) => ({ ...b, i })).filter((b) => b.startTs <= now);
+    if (kind === 'day') {
+      const used = list.filter((b) => b.bons > 0 || b.revenue !== 0);
+      list = used.length ? list.filter((b) => b.i >= used[0].i && b.i <= used[used.length - 1].i) : [];
+    }
+    return list;
+  }, [a, kind]);
+  const maxRev = Math.max(0.01, ...items.map((b) => Math.abs(b.revenue)));
+  const unitName = kind === 'day' ? 'Stunde' : kind === 'year' ? 'Monat' : 'Tag';
+  const unitPlural = kind === 'day' ? 'Stunden' : kind === 'year' ? 'Monate' : 'Tage';
+  const periodName = kind === 'day' ? `am ${a.rangeLabel}` : kind === 'week' ? `(${a.rangeLabel})` : kind === 'month' ? `im ${new Date(a.start).toLocaleDateString('de-DE', { month: 'long', year: 'numeric' })}` : String(new Date(a.start).getFullYear());
+  const chartTitle = `Umsatz je ${unitName} ${periodName}${kind !== 'day' && items.length < a.buckets.length ? ' · bis heute' : ''}`;
+  const axisCaption = kind === 'day' ? 'Uhrzeit (Stunde des Tages)' : kind === 'week' ? 'Wochentag' : kind === 'month' ? `Tag im ${new Date(a.start).toLocaleDateString('de-DE', { month: 'long' })}` : 'Monat';
+  const selItem = items.find((b) => b.i === sel) ?? null;
+  const best = items.reduce<(typeof items)[number] | null>((m, b) => (!m || b.revenue > m.revenue ? b : m), null);
+  const avgPerUnit = kind !== 'day' && items.length ? a.revenue / items.length : null;
   const startISO = useMemo(() => weatherIso(new Date(a.start)), [a.start]);
   const endISO = useMemo(() => weatherIso(new Date(a.end)), [a.end]);
   const weatherLocations: WeatherLocation[] = location === 'all' ? ['Bregenz', 'Friedrichshafen'] : [location];
@@ -124,18 +144,25 @@ export function AnalysisDialog({ transactions, stornos, categories, initialLocat
           Stornos zählen am Stornotag. Abstand: aufeinanderfolgende Bons je Standort und Tag, Pausen über 30 Minuten zählen nicht. Eine Suche im Journal wird in der Analyse nicht berücksichtigt.
         </p>
 
-        <Section title={`${a.bucketTitle} (${a.bucketCount} Abschnitte)`} open={open.chart} onToggle={() => toggle('chart')}
+        <Section title={chartTitle} open={open.chart} onToggle={() => toggle('chart')}
           right={<div className="flex gap-1" role="group" aria-label="Diagrammart">{CHART_TYPES.map((c) => (
             <button key={c.type} onClick={() => setChartType(c.type)} aria-pressed={chartType === c.type}
               className={`rounded-lg px-2 py-1 text-[11px] font-semibold ${chartType === c.type ? 'bg-blue-600 text-white' : 'border border-gray-300 dark:border-gray-600'}`}>{c.label}</button>))}</div>}>
+          <div className="mb-2 rounded-lg bg-gray-100 px-3 py-1.5 text-xs dark:bg-gray-800" data-testid="chart-detail">
+            {selItem ? <><strong>{selItem.fullLabel}</strong> · {formatCurrency(selItem.revenue)} · {selItem.bons} Bons
+              {split && split.map(({ l, a: x }) => <span key={l} className="ml-2 font-semibold" style={{ color: LOCATION_COLORS[l].strong }}>{l === 'Friedrichshafen' ? 'FN' : 'BG'} {formatCurrency(x.buckets[selItem.i]?.revenue ?? 0)}</span>)}</>
+              : <span className="text-gray-500">Tippe auf einen Balken, Punkt oder ein Kreisstück: Dann stehen hier Zeit, Umsatz und Bons.</span>}
+          </div>
           {chartType === 'bar' && (
             <>
-              <div className="flex h-40 items-end gap-0.5" role="img" aria-label={a.bucketTitle}>
-                {a.buckets.map((b, i) => {
+              <div className="flex h-40 items-end justify-start gap-1" role="img" aria-label={chartTitle}>
+                {items.length === 0 && <p className="self-center text-xs text-gray-500">Keine Verkäufe im Zeitraum.</p>}
+                {items.map((b) => {
+                  const i = b.i;
                   const parts = split ? split.map(({ l, a: x }) => ({ l, v: x.buckets[i]?.revenue ?? 0 })) : null;
                   const mixed = parts && parts.some((p) => p.v < 0);
                   return (
-                    <div key={i} className="flex h-full min-w-0 flex-1 flex-col items-center justify-end" title={`${b.label}: ${formatCurrency(b.revenue)} · ${b.bons} Bons${parts ? ' (' + parts.map((p) => `${p.l} ${formatCurrency(p.v)}`).join(', ') + ')' : ''}`}>
+                    <div key={i} onClick={() => setSel(sel === i ? null : i)} className={`flex h-full min-w-0 max-w-[64px] flex-1 cursor-pointer flex-col items-center justify-end ${sel !== null && sel !== i ? 'opacity-40' : ''}`} title={`${b.fullLabel}: ${formatCurrency(b.revenue)} · ${b.bons} Bons${parts ? ' (' + parts.map((p) => `${p.l} ${formatCurrency(p.v)}`).join(', ') + ')' : ''}`}>
                       {parts && !mixed && b.revenue > 0 ? (
                         <div className="flex w-full flex-col justify-end" style={{ height: `${Math.max(1, b.revenue / maxRev * 100)}%` }}>
                           {parts.map((p) => p.v > 0 ? <div key={p.l} style={{ height: `${p.v / b.revenue * 100}%`, backgroundColor: LOCATION_COLORS[p.l].strong }} /> : null)}
@@ -147,26 +174,46 @@ export function AnalysisDialog({ transactions, stornos, categories, initialLocat
                   );
                 })}
               </div>
-              <div className="mt-1 flex gap-0.5 text-[9px] text-gray-500">
-                {a.buckets.map((b, i) => <span key={i} className="min-w-0 flex-1 truncate text-center">{b.label}</span>)}
+              <div className="mt-1 flex justify-start gap-1 text-[10px] text-gray-500">
+                {items.map((b) => <span key={b.i} className="min-w-0 max-w-[64px] flex-1 truncate text-center">{b.label}</span>)}
               </div>
+              <p className="mt-0.5 text-center text-[10px] text-gray-400">{axisCaption}</p>
             </>
           )}
-          {chartType === 'line' && <LineChart a={a} split={split} locColor={locColor} />}
-          {chartType === 'pie' && <PieChart buckets={a.buckets} />}
+          {chartType === 'line' && <LineChart sel={sel} onSel={(i) => setSel(sel === i ? null : i)} items={items} a={a} split={split} locColor={locColor} caption={axisCaption} label={chartTitle} />}
+          {chartType === 'pie' && <PieChart items={items} sel={sel} onSel={(i) => setSel(sel === i ? null : i)} />}
           {split && <Legend />}
-          <p className={`mt-2 text-xs font-semibold ${a.bucketsMatchTotal ? 'text-green-600' : 'text-red-600'}`}>
-            {a.bucketsMatchTotal ? `Kontrolle ok: Summe der ${a.bucketCount} Abschnitte = Gesamtumsatz` : 'Kontrolle FEHLER: Summe der Abschnitte weicht vom Gesamtumsatz ab'}
+          {best && best.revenue > 0 && (
+            <p className="mt-2 text-xs text-gray-600 dark:text-gray-300">
+              {kind === 'day' ? 'Stärkste Stunde' : kind === 'year' ? 'Stärkster Monat' : 'Stärkster Tag'}: <strong>{best.fullLabel}</strong> · {formatCurrency(best.revenue)} ({best.bons} Bons)
+              {avgPerUnit !== null && <> · Ø je {unitName}{items.length < a.buckets.length ? ' (bis heute)' : ''}: <strong>{formatCurrency(avgPerUnit)}</strong></>}
+            </p>
+          )}
+          <p className={`mt-1 text-xs font-semibold ${a.bucketsMatchTotal ? 'text-green-600' : 'text-red-600'}`}>
+            {a.bucketsMatchTotal ? `Kontrolle ok: Summe aller ${unitPlural} = Gesamtumsatz` : `Kontrolle FEHLER: Summe der ${unitPlural} weicht vom Gesamtumsatz ab`}
           </p>
         </Section>
 
-        <Section title="Tabelle je Abschnitt" open={open.table} onToggle={() => toggle('table')}>
-          <div className="max-h-60 overflow-y-auto text-xs">
+        <Section title={`Tabelle je ${unitName}`} open={open.table} onToggle={() => toggle('table')}>
+          <div className="max-h-60 overflow-y-auto pr-4 text-xs">
             <table className="w-full">
-              <thead><tr className="text-left text-gray-500"><th>Abschnitt</th><th className="text-right">Bons</th><th className="text-right">Umsatz</th></tr></thead>
+              <thead><tr className="text-left text-gray-500">
+                <th>{unitName}</th><th className="text-right">Bons</th>
+                {split && split.map(({ l }) => <th key={l} className="text-right" style={{ color: LOCATION_COLORS[l].strong }}>{l === 'Friedrichshafen' ? 'FN' : 'BG'}</th>)}
+                <th className="text-right">Umsatz</th>
+              </tr></thead>
               <tbody>
-                {a.buckets.map((b, i) => <tr key={i} className="border-t border-gray-100 dark:border-gray-800"><td>{b.label}</td><td className="text-right">{b.bons}</td><td className="text-right">{formatCurrency(b.revenue)}</td></tr>)}
-                <tr className="border-t-2 border-gray-300 font-bold dark:border-gray-600"><td>Summe</td><td className="text-right">{a.buckets.reduce((s, b) => s + b.bons, 0)}</td><td className="text-right">{formatCurrency(a.buckets.reduce((s, b) => s + b.revenue, 0))}</td></tr>
+                {items.length === 0 && <tr><td colSpan={split ? 5 : 3} className="py-1 text-gray-500">Keine Verkäufe im Zeitraum.</td></tr>}
+                {items.map((b) => (
+                  <tr key={b.i} className={`border-t border-gray-100 dark:border-gray-800 ${b.revenue === 0 && b.bons === 0 ? 'text-gray-400' : ''}`}>
+                    <td>{b.fullLabel}</td><td className="text-right">{b.bons}</td>
+                    {split && split.map(({ l, a: x }) => <td key={l} className="text-right">{formatCurrency(x.buckets[b.i]?.revenue ?? 0)}</td>)}
+                    <td className="text-right">{formatCurrency(b.revenue)}</td>
+                  </tr>
+                ))}
+                <tr className="border-t-2 border-gray-300 font-bold dark:border-gray-600"><td>Summe</td><td className="text-right">{a.buckets.reduce((s, b) => s + b.bons, 0)}</td>
+                  {split && split.map(({ l, a: x }) => <td key={l} className="text-right">{formatCurrency(x.buckets.reduce((s, b) => s + b.revenue, 0))}</td>)}
+                  <td className="text-right">{formatCurrency(a.buckets.reduce((s, b) => s + b.revenue, 0))}</td></tr>
               </tbody>
             </table>
           </div>
@@ -179,7 +226,7 @@ export function AnalysisDialog({ transactions, stornos, categories, initialLocat
         </Section>
 
         <Section title="Was wurde verkauft (nach Umsatz)" open={open.articles} onToggle={() => toggle('articles')}>
-          <div className="max-h-72 overflow-y-auto">
+          <div className="max-h-72 overflow-y-auto pr-4">
             {a.articles.length === 0 ? <p className="text-xs text-gray-500">Keine Verkäufe im Zeitraum.</p> : a.articles.map((x) => (
               <div key={x.name} className="border-t border-gray-100 py-1 text-xs dark:border-gray-800">
                 <div className="flex justify-between"><span className="truncate">{x.name}</span><span className="shrink-0 pl-2">{qty(x.quantity)} · <strong>{formatCurrency(x.revenue)}</strong></span></div>
@@ -211,11 +258,14 @@ function Legend() {
   return <p className="mt-1 flex gap-3 text-[11px]"><span style={{ color: BLUE }}>■ Bregenz</span><span style={{ color: GREEN }}>■ Friedrichshafen</span></p>;
 }
 
-function LineChart({ a, split, locColor }: { a: ReturnType<typeof computeAnalysis>; split: { l: 'Bregenz' | 'Friedrichshafen'; a: ReturnType<typeof computeAnalysis> }[] | null; locColor: string }) {
-  const W = 600, H = 160, n = a.buckets.length;
+type ChartItem = { i: number; label: string; fullLabel: string; revenue: number; bons: number };
+
+function LineChart({ sel, onSel, items, a, split, locColor, caption, label }: { sel: number | null; onSel: (i: number) => void; items: ChartItem[]; a: ReturnType<typeof computeAnalysis>; split: { l: 'Bregenz' | 'Friedrichshafen'; a: ReturnType<typeof computeAnalysis> }[] | null; locColor: string; caption: string; label: string }) {
+  const W = 600, H = 160, n = items.length;
+  if (n === 0) return <p className="text-xs text-gray-500">Keine Verkäufe im Zeitraum.</p>;
   const series = [
-    ...(split ? split.map(({ l, a: x }) => ({ key: l, color: LOCATION_COLORS[l].strong, vals: x.buckets.map((b) => b.revenue), dash: false })) : []),
-    { key: 'gesamt', color: split ? '#94a3b8' : locColor, vals: a.buckets.map((b) => b.revenue), dash: !!split },
+    ...(split ? split.map(({ l, a: x }) => ({ key: l, color: LOCATION_COLORS[l].strong, vals: items.map((b) => x.buckets[b.i]?.revenue ?? 0), dash: false })) : []),
+    { key: 'gesamt', color: split ? '#94a3b8' : locColor, vals: items.map((b) => a.buckets[b.i].revenue), dash: !!split },
   ];
   const all = series.flatMap((s) => s.vals);
   const max = Math.max(0.01, ...all), min = Math.min(0, ...all);
@@ -223,17 +273,22 @@ function LineChart({ a, split, locColor }: { a: ReturnType<typeof computeAnalysi
   const y = (v: number) => H - 10 - ((v - min) / (max - min)) * (H - 20);
   return (
     <>
-      <svg viewBox={`0 0 ${W} ${H}`} className="h-40 w-full" role="img" aria-label={a.bucketTitle}>
+      <svg viewBox={`0 0 ${W} ${H}`} className="h-40 w-full" role="img" aria-label={label}>
         <line x1="0" x2={W} y1={y(0)} y2={y(0)} stroke="#94a3b8" strokeWidth="0.5" />
         {series.map((s) => <polyline key={s.key} fill="none" stroke={s.color} strokeWidth="2" strokeDasharray={s.dash ? '4 3' : undefined} points={s.vals.map((v, i) => `${x(i)},${y(v)}`).join(' ')} />)}
+        {sel !== null && items.some((b) => b.i === sel) && <line x1={x(items.findIndex((b) => b.i === sel))} x2={x(items.findIndex((b) => b.i === sel))} y1="0" y2={H} stroke="#f59e0b" strokeWidth="1.5" />}
+        {series.map((s) => s.vals.map((v, i) => <circle key={`${s.key}${i}`} cx={x(i)} cy={y(v)} r="3" fill={s.color}><title>{`${items[i].fullLabel}: ${formatCurrency(v)}`}</title></circle>))}
+        {items.map((b, i) => <rect key={`hit${b.i}`} x={x(i) - Math.max(6, (W - 20) / Math.max(1, n - 1) / 2)} y="0" width={Math.max(12, (W - 20) / Math.max(1, n - 1))} height={H} fill="transparent" className="cursor-pointer" onClick={() => onSel(b.i)} />)}
       </svg>
-      <div className="mt-1 flex gap-0.5 text-[9px] text-gray-500">{a.buckets.map((b, i) => <span key={i} className="min-w-0 flex-1 truncate text-center">{b.label}</span>)}</div>
+      <div className="mt-1 flex gap-0.5 text-[10px] text-gray-500">{items.map((b) => <span key={b.i} className="min-w-0 flex-1 truncate text-center">{b.label}</span>)}</div>
+      <p className="mt-0.5 text-center text-[10px] text-gray-400">{caption}</p>
+      {split && <p className="text-[10px] text-gray-400">Gestrichelt: beide Standorte zusammen</p>}
     </>
   );
 }
 
-function PieChart({ buckets }: { buckets: { label: string; revenue: number }[] }) {
-  const parts = buckets.map((b, i) => ({ ...b, color: PIE_COLORS[i % PIE_COLORS.length] })).filter((b) => b.revenue > 0);
+function PieChart({ items, sel, onSel }: { items: ChartItem[]; sel: number | null; onSel: (i: number) => void }) {
+  const parts = items.map((b, k) => ({ ...b, color: PIE_COLORS[k % PIE_COLORS.length] })).filter((b) => b.revenue > 0);
   const total = parts.reduce((s, b) => s + b.revenue, 0);
   if (total <= 0) return <p className="text-xs text-gray-500">Keine Umsätze im Zeitraum.</p>;
   let acc = 0;
@@ -247,10 +302,10 @@ function PieChart({ buckets }: { buckets: { label: string; revenue: number }[] }
   return (
     <div className="flex flex-wrap items-center gap-4">
       <svg viewBox="0 0 160 160" className="h-44 w-44" role="img" aria-label="Kreisdiagramm">
-        {slices.map((s) => <path key={s.label} d={s.d} fill={s.color} stroke="#fff" strokeWidth="0.5"><title>{`${s.label}: ${formatCurrency(s.revenue)} (${s.pct.toFixed(1)} %)`}</title></path>)}
+        {slices.map((s) => <path key={s.i} d={s.d} fill={s.color} stroke={sel === s.i ? '#f59e0b' : '#fff'} strokeWidth={sel === s.i ? 2.5 : 0.5} opacity={sel !== null && sel !== s.i ? 0.45 : 1} className="cursor-pointer" onClick={() => onSel(s.i)}><title>{`${s.fullLabel}: ${formatCurrency(s.revenue)} (${s.pct.toFixed(1)} %)`}</title></path>)}
       </svg>
       <div className="grid grid-cols-2 gap-x-4 text-[11px]">
-        {slices.map((s) => <span key={s.label}><span style={{ color: s.color }}>■</span> {s.label}: {s.pct.toFixed(1)} %</span>)}
+        {slices.map((s) => <span key={s.i} onClick={() => onSel(s.i)} className="cursor-pointer"><span style={{ color: s.color }}>■</span> {s.fullLabel}: {s.pct.toFixed(1).replace('.', ',')} %</span>)}
       </div>
     </div>
   );

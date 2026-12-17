@@ -7,7 +7,7 @@ import { startOfDay, endOfDay, startOfWeek, startOfMonth, startOfYear, formatDat
 export type AnalysisKind = 'day' | 'week' | 'month' | 'year';
 export type AnalysisLocation = 'all' | 'Friedrichshafen' | 'Bregenz';
 
-export interface AnalysisBucket { label: string; revenue: number; bons: number }
+export interface AnalysisBucket { label: string; fullLabel: string; startTs: number; revenue: number; bons: number }
 export interface AnalysisRow { name: string; quantity: number; revenue: number }
 
 export interface Analysis {
@@ -104,19 +104,23 @@ export function computeAnalysis(
   let indexOf: (ts: number) => number;
   if (kind === 'day') {
     bucketTitle = 'Umsatz je Stunde';
-    buckets = Array.from({ length: 24 }, (_, h) => ({ label: String(h).padStart(2, '0'), revenue: 0, bons: 0 }));
+    buckets = Array.from({ length: 24 }, (_, h) => ({
+      label: String(h).padStart(2, '0'), fullLabel: `${h}–${h + 1} Uhr`, startTs: new Date(start).setHours(h, 0, 0, 0), revenue: 0, bons: 0,
+    }));
     indexOf = (ts) => new Date(ts).getHours();
   } else if (kind === 'week' || kind === 'month') {
     bucketTitle = 'Umsatz je Tag';
     const days = kind === 'week' ? 7 : new Date(end).getDate();
     buckets = Array.from({ length: days }, (_, i) => {
       const d = new Date(start); d.setDate(d.getDate() + i);
-      return { label: kind === 'week' ? `${DAY_NAMES[d.getDay()]} ${d.getDate()}.${d.getMonth() + 1}.` : String(d.getDate()), revenue: 0, bons: 0 };
+      const full = `${DAY_NAMES[d.getDay()]} ${String(d.getDate()).padStart(2, '0')}.${String(d.getMonth() + 1).padStart(2, '0')}.`;
+      return { label: kind === 'week' ? `${DAY_NAMES[d.getDay()]} ${d.getDate()}.${d.getMonth() + 1}.` : String(d.getDate()), fullLabel: full, startTs: d.getTime(), revenue: 0, bons: 0 };
     });
     indexOf = (ts) => Math.round((startOfDay(ts) - start) / 86_400_000);
   } else {
     bucketTitle = 'Umsatz je Monat';
-    buckets = MONTH_NAMES.map((m) => ({ label: m.slice(0, 3), revenue: 0, bons: 0 }));
+    const year = new Date(start).getFullYear();
+    buckets = MONTH_NAMES.map((m, i) => ({ label: m.slice(0, 3), fullLabel: m, startTs: new Date(year, i, 1).getTime(), revenue: 0, bons: 0 }));
     indexOf = (ts) => new Date(ts).getMonth();
   }
   let outOfRange = 0;
